@@ -1,0 +1,51 @@
+{
+  "name": "aero2d",
+  "productName": "Aero 3D",
+  "version": "1.7.5",
+  "description": "Aero 3D - 2D and 3D wind tunnel for STL, DXF and SolidWorks parts",
+  "author": "Aether0704",
+  "main": "main.js",
+  "scripts": {
+    "start": "electron .",
+    "dist": "electron-builder --win nsis"
+  },
+  "build": {
+    "appId": "com.aero2d.windtunnel",
+    "productName": "Aero 3D",
+    "files": [
+      "main.js",
+      "preload.js",
+      "sim3d.js",
+      "index.html",
+      "aero2d.ico"
+    ],
+    "extraResources": [
+      {
+        "from": "Convert SolidWorks to STL.vbs",
+        "to": "Convert SolidWorks to STL.vbs"
+      }
+    ],
+    "directories": {
+      "output": "dist"
+    },
+    "win": {
+      "target": "nsis",
+      "icon": "aero2d.ico"
+    },
+    "nsis": {
+      "oneClick": false,
+      "perMachine": false,
+      "allowToChangeInstallationDirectory": true,
+      "createDesktopShortcut": true,
+      "createStartMenuShortcut": true,
+      "shortcutName": "Aero 3D",
+      "artifactName": "Aero3D-Setup-${version}.exe",
+      "license": "LICENSE"
+    },
+    "copyright": "Copyright © 2026 Aether0704. All rights reserved."
+  },
+  "devDependencies": {
+    "electron": "^45.4.1",
+    "electron-builder": "^26.18.0"
+  }
+}

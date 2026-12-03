@@ -1,0 +1,1791 @@
+<!doctype html>
+<html><head><meta charset="utf-8"><title>Aero 3D — Wind Tunnel</title>
+<style>
+:root{--bg:#0c0d10;--panel:#121418;--line:#22252c;--text:#e9eaee;--muted:#8b909a;--accent:#7cc4ff;--warm:#ffb27a;
+  --font:"Inter","Segoe UI Variable Text","Segoe UI",system-ui,sans-serif;color-scheme:dark}
+*{box-sizing:border-box}
+html,body{height:100%}
+body{margin:0;background:var(--bg);color:var(--text);font:13px/1.45 var(--font);display:flex;flex-direction:column;-webkit-font-smoothing:antialiased}
+header{display:flex;flex-wrap:wrap;align-items:center;gap:14px 18px;min-height:56px;padding:10px 20px;border-bottom:1px solid var(--line)}
+.brand{font-weight:600;letter-spacing:.02em;display:flex;align-items:center;gap:10px;margin-right:8px}
+#logo,#logo svg{width:26px;height:26px;display:block}
+.brand small{color:var(--muted);font-weight:400}
+#simbar{display:none;flex:1;flex-wrap:wrap;align-items:center;gap:12px 18px}
+body.sim #simbar{display:flex} body.sim aside{display:none}
+main{flex:1;display:flex;min-height:0}
+aside{width:360px;flex:none;padding:28px;border-right:1px solid var(--line);overflow:auto;display:flex;flex-direction:column;gap:26px;background:var(--panel)}
+h1{font-size:22px;font-weight:600;margin:0;letter-spacing:-.01em}
+.lead{color:var(--muted);margin:6px 0 0}
+h3{font-size:10.5px;text-transform:uppercase;letter-spacing:.14em;color:var(--muted);font-weight:500;margin:0 0 10px}
+.row{display:flex;align-items:center;justify-content:space-between;gap:10px;margin:10px 0}
+.row>span:first-child{color:var(--muted)}
+.ctl{display:flex;align-items:center;gap:8px}
+.unit{color:var(--muted);min-width:28px}
+input[type=number],select{background:var(--bg);color:var(--text);border:1px solid var(--line);border-radius:8px;padding:6px 8px;font:inherit;font-variant-numeric:tabular-nums}
+input[type=number]{width:84px}
+input[type=range]{width:104px;accent-color:var(--accent)}
+input:focus,select:focus{outline:none;border-color:var(--accent)}
+select:disabled{opacity:.4}
+button{font:inherit;color:var(--text);background:transparent;border:1px solid var(--line);border-radius:8px;padding:7px 12px;cursor:pointer;transition:.15s}
+button:hover{border-color:#3a3e47;background:#1a1d22}
+.primary{background:var(--accent);color:#06121d;border:none;font-weight:600;padding:13px;font-size:14px}
+.primary:hover{background:var(--accent);filter:brightness(1.08)}
+.primary:disabled{opacity:.3;cursor:default;filter:none}
+.ghost{border:none;color:var(--muted);padding:6px 0;text-align:left} .ghost:hover{background:none;color:var(--text)}
+.drop{display:flex;flex-direction:column;align-items:center;gap:6px;padding:28px 16px;border:1px dashed #333842;border-radius:14px;cursor:pointer;text-align:center;transition:.15s}
+.drop:hover,.drop.over{border-color:var(--accent);background:rgba(124,196,255,.05)}
+.drop b{font-weight:500;font-size:14px} .drop span{color:var(--muted);font-size:12px}
+.switch{appearance:none;width:34px;height:20px;border-radius:10px;background:var(--line);position:relative;cursor:pointer;transition:.2s;margin:0;flex:none}
+.switch::after{content:'';position:absolute;top:3px;left:3px;width:14px;height:14px;border-radius:50%;background:#c9ccd3;transition:.2s}
+.switch:checked{background:var(--accent)} .switch:checked::after{left:17px;background:#06121d}
+details summary{cursor:pointer;color:var(--muted);list-style:none;user-select:none} details summary::-webkit-details-marker{display:none}
+summary::before{content:'+  '} details[open] summary::before{content:'−  '}
+details .note{color:var(--muted);font-size:11.5px;margin-top:8px}
+#info{color:var(--muted);font-size:12px;min-height:18px;margin-top:10px} #info.err{color:var(--warm)}
+.seg{display:flex;border:1px solid var(--line);border-radius:8px;overflow:hidden}
+.seg button{border:none;border-radius:0;padding:6px 12px;color:var(--muted)} .seg button.on{background:#1f2329;color:var(--text)}
+#bandSeg button{padding:6px 9px}
+header #params{display:flex;flex-wrap:wrap;gap:10px 18px;align-items:center}
+header .row{margin:0;gap:8px}
+header details{position:relative}
+header details>div{position:absolute;top:30px;right:0;background:var(--panel);border:1px solid var(--line);border-radius:12px;padding:8px 16px;width:330px;z-index:5;box-shadow:0 16px 48px rgba(0,0,0,.55)}
+#stage{flex:1;position:relative;display:flex;flex-direction:column;min-width:0}
+#view{flex:1;position:relative;min-height:0}
+#view>canvas{position:absolute;inset:0;width:100%;height:100%;object-fit:contain} #ov,#ov3{pointer-events:none}
+body.d3 .only2,body:not(.d3) .only3{display:none!important}
+.panel{position:absolute;z-index:6;width:240px;background:rgba(18,20,24,.9);backdrop-filter:blur(8px);border:1px solid var(--line);border-radius:12px;font-size:12px;user-select:none;box-shadow:0 12px 32px rgba(0,0,0,.45)}
+.panel.tl{top:12px;left:12px} .panel.tr{top:12px;right:12px} .panel.bl{bottom:12px;left:12px} .panel.br{bottom:12px;right:12px}
+body:not(.sim) .panel{display:none}
+.phead{display:flex;align-items:center;gap:8px;padding:8px 10px;cursor:grab} .phead>span:first-child{font-weight:600}
+.pmini{color:var(--muted);margin-left:auto;font-variant-numeric:tabular-nums;white-space:nowrap} .panel.min{width:auto} .pbtn{padding:0 8px;line-height:20px} .panel:not(.min) .pbtn{margin-left:auto}
+.pbody{padding:0 12px 10px} .panel.min .pbody{display:none} .panel:not(.min) .pmini{display:none}
+#gp{width:420px} #gp .seg button{padding:5px 9px} #gpC{width:100%;height:180px;margin-top:8px;display:block}
+.gpFoot{display:flex;gap:8px;align-items:center;margin-top:8px} .gpFoot[hidden]{display:none} .gpFoot span{color:var(--muted);flex:1;font-variant-numeric:tabular-nums} .gpFoot button{padding:4px 10px}
+#runs table{width:100%;border-collapse:collapse;margin-top:8px;font-variant-numeric:tabular-nums} #runs td,#runs th{padding:3px 4px;text-align:right;border-bottom:1px solid var(--line)}
+#runs th{color:var(--muted);font-weight:500} #runs td:first-child,#runs th:first-child{text-align:left;max-width:150px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+#runs button{padding:0 6px;line-height:18px}
+.mrow{display:grid;grid-template-columns:auto 1fr;align-items:center;margin-top:6px;color:var(--muted)}
+.mrow b{text-align:right;font-weight:500;color:var(--text);font-variant-numeric:tabular-nums} .mrow canvas{grid-column:1/3;width:100%;height:30px;margin-top:3px}
+#monNote{color:var(--muted);font-size:10.5px;margin-top:6px}
+#empty{position:absolute;inset:0;display:grid;place-items:center;color:#e6f4ff;text-shadow:0 1px 8px rgba(0,0,0,.5);pointer-events:none;letter-spacing:.02em}
+#hud{display:none;flex-wrap:wrap;gap:12px 30px;padding:14px 20px;border-top:1px solid var(--line);align-items:center}
+body.sim #hud{display:flex}
+.m{display:flex;flex-direction:column;min-width:64px} .m[hidden]{display:none} .m small{color:var(--muted);font-size:10px;text-transform:uppercase;letter-spacing:.12em}
+.m b{font-weight:500;font-size:15px;font-variant-numeric:tabular-nums}
+#legend{margin-left:auto;display:flex;align-items:center;gap:10px;color:var(--muted);font-size:11px}
+#bar{width:160px;height:6px;border-radius:3px}
+#msg{color:var(--warm)}
+#saveBtn{border-color:var(--accent);color:var(--accent)}
+#exp{position:fixed;inset:0;z-index:20;display:grid;place-items:center;background:rgba(6,7,9,.72);backdrop-filter:blur(8px)}
+#exp[hidden]{display:none}
+.card{width:min(760px,94vw);max-height:94vh;overflow:auto;background:var(--panel);border:1px solid var(--line);border-radius:18px;padding:30px;display:flex;flex-direction:column;gap:24px;box-shadow:0 30px 90px rgba(0,0,0,.6)}
+.card .top{display:flex;justify-content:space-between;align-items:flex-start}
+.grid{display:grid;grid-template-columns:1fr 1fr;gap:28px} @media(max-width:640px){.grid{grid-template-columns:1fr}}
+#sum{display:flex;flex-wrap:wrap;gap:14px 30px;padding:16px 18px;border:1px solid var(--line);border-radius:12px;background:var(--bg)}
+#prog{height:4px;border-radius:2px;background:var(--line);overflow:hidden} #prog i{display:block;height:100%;width:0;background:var(--accent);transition:width .1s}
+#expMsg{color:var(--muted);min-height:18px} #expMsg.err{color:var(--warm)}
+.foot{display:flex;gap:12px;align-items:center} .foot .primary{flex:1}
+</style></head><body>
+<header>
+  <div class="brand"><span id="logo"></span>Aero 3D <small>Wind Tunnel</small></div>
+  <div id="simbar">
+    <button id="back">&larr; Setup</button>
+    <div class="seg" id="viewSeg"><button data-v="speed" class="on">Speed</button><button data-v="vorticity">Vorticity</button><button data-v="pressure">Pressure</button></div>
+    <div class="seg only3" id="sliceSeg" title="3D view, or a slice of the 3D tunnel"><button data-v="3" class="on" title="Orbit view: drag to rotate, scroll to zoom, double-click to reset. SolidWorks keys: Ctrl+1 Front, Ctrl+2 Back, Ctrl+3 Left, Ctrl+4 Right, Ctrl+5 Top, Ctrl+6 Bottom, Ctrl+7 Isometric">3D</button><button data-v="0">Side</button><button data-v="1">Top</button><button data-v="2">Front</button></div>
+    <span class="ctl only3" id="sliceCtl" title="Where the slice cuts the tunnel"><input type="range" id="slicePos" min="0" max="100" step="1" value="50"><span class="unit" id="slicePosT">50%</span></span>
+    <button id="pause">Pause</button><button id="reset">Reset</button><button id="saveBtn">Save video</button>
+    <span id="msg"></span>
+  </div>
+</header>
+<main>
+  <aside id="setup">
+    <div><h1>New simulation</h1><p class="lead">Load a part, set the flow, run the tunnel.</p>
+      <div class="row"><span>Mode</span><div class="seg" id="dimSeg"><button data-v="2" class="on" title="Fast 2D tunnel: side outline or section of the part">2D</button><button data-v="3" title="Full 3D tunnel on the GPU: slower, real 3D drag and lift">3D</button></div></div></div>
+    <section>
+      <h3>Geometry</h3>
+      <label class="drop" id="drop"><input type="file" id="file" accept=".stl,.dxf,.sldprt,.sldasm,.dwg,.aero2d" hidden>
+        <b>Drop a file or browse</b><span>STL · DXF &nbsp;—&nbsp; SolidWorks via converter</span></label>
+      <div id="info"></div>
+      <button class="ghost" id="sample" title="1 m chord. In 3D: a straight wing of 2 m span">or use the sample airfoil (NACA 2412) &rarr;</button>
+      <button class="ghost only3" id="ahmedBtn" title="The standard car-shaped test body of car aerodynamics, on the floor at 40 m/s. Measured Cd 0.285 (Ahmed et al. 1984): checks how close the 3D solver gets for a car.">or the 3D car check: Ahmed body, measured Cd 0.285 &rarr;</button>
+      <button class="ghost" id="carBtn" title="A generic sedan, 4.6 m long, with 4 separate wheels. Opens on the Floor with Spin wheels on.">or the sample car (sedan, 4.6 m) &rarr;</button>
+      <button class="ghost only2" id="cylBtn" title="Known answer: Cd 1.33, St 0.165 at Re 100. Checks the solver's accuracy on your PC.">or the accuracy check: cylinder at Re 100 &rarr;</button>
+      <button class="ghost only3" id="sphBtn" title="Known answer: Cd 1.09 at Re 100 (standard drag curve). Checks the 3D solver on your PC.">or the 3D accuracy check: sphere at Re 100 &rarr;</button>
+      <div class="row"><span>View plane</span><select id="plane">
+        <option value="right">Right (Y-Z)</option><option value="front">Front (X-Y)</option><option value="top">Top (X-Z)</option></select></div>
+      <div class="row stlOnly only2"><span>2D shape</span><div class="seg" id="cutSeg"><button data-v="sil" class="on" title="Outline of the whole part seen from the plane">Silhouette</button><button data-v="sec" title="Slice through the part: shows holes and channels the cut passes through">Section</button></div></div>
+      <div class="row stlOnly secOnly only2"><span>Cut depth</span><span class="ctl"><input type="range" id="depth" min="1" max="99" step="1" value="50"><input type="number" id="depthN" value="50" step="1"><span class="unit">%</span></span></div>
+      <div class="row"><span>Flip direction</span><input type="checkbox" class="switch" id="flip"></div>
+    </section>
+    <section id="flowSec">
+      <h3>Flow</h3>
+      <div id="params">
+        <div class="row"><span>Position</span><div class="seg" id="posSeg"><button data-v="floor">Floor</button><button data-v="mid" class="on">Mid</button><button data-v="roof">Roof</button></div></div>
+        <div class="row"><span>Angle</span><span class="ctl"><input type="range" id="aoa" min="-30" max="30" step="1" value="0"><input type="number" id="aoaN" value="0" step="any"><span class="unit">°</span></span></div>
+        <div class="row"><span>Size</span><span class="ctl"><input type="range" id="size" min="0.01" max="5" step="0.01" value="1"><input type="number" id="sizeN" value="1" step="any"><span class="unit">m</span></span></div>
+        <div class="row"><span>Wind</span><span class="ctl"><input type="range" id="speed" min="0.5" max="100" step="0.5" value="20"><input type="number" id="speedN" value="20" step="any"><span class="unit">m/s</span></span></div>
+        <div class="row"><span>Spin wheels</span><input type="checkbox" class="switch" id="wheels" title="With Floor: wheels turn at road speed (the floor already moves with the air, like a rolling road). Tyres must be separate round bodies in the STL."></div>
+        <div class="row"><span>Smoke</span><input type="checkbox" class="switch" id="smoke" checked></div>
+        <div class="row smk"><span>Lines</span><span class="ctl"><input type="range" id="lines" min="1" max="60" step="1" value="20"><input type="number" id="linesN" value="20" min="1" max="60" step="1"><span class="unit"></span></span></div>
+        <div class="row smk"><span>Band</span><div class="seg" id="bandSeg"><button data-v="full" class="on" title="Whole tunnel height">Full</button><button data-v="top" title="Top third">Top</button><button data-v="mid" title="Middle third">Mid</button><button data-v="bottom" title="Bottom third">Low</button><button data-v="part" title="Around the part">Part</button></div></div>
+        <div class="row smk only3"><span>Rake</span><div class="seg" id="rakeSeg"><button data-v="1" class="on" title="One row of smoke in the centre plane">Centre</button><button data-v="5" title="5 rows across the part's width">Wide</button></div></div>
+        <div class="row smk only3"><span>Dots</span><span class="ctl"><input type="range" id="dots" min="1" max="64" step="1" value="16"><input type="number" id="dotsN" value="16" min="1" max="64" step="1"><span class="unit">k</span></span></div>
+        <div class="row smk only3"><span>Pulse</span><input type="checkbox" class="switch" id="pulse" title="Let the smoke go in puffs instead of a steady stream"></div>
+        <div class="row only3"><span>Streamlines</span><input type="checkbox" class="switch" id="slines" checked title="Lines that follow the flow from the rake, in the 3D view"></div>
+        <details><summary>Settings</summary><div>
+          <div class="row"><span>Air viscosity ν</span><span class="ctl"><input type="number" id="nu" value="1.516e-5" step="any"><span class="unit">m²/s</span></span></div>
+          <div class="row"><span>Air density ρ</span><span class="ctl"><input type="number" id="dens" value="1.204" step="any"><span class="unit">kg/m³</span></span></div>
+          <div class="row"><span>File units</span><select id="units"><option value="0.001">mm</option><option value="0.01">cm</option><option value="1">m</option><option value="0.0254">inch</option></select></div>
+          <div class="row"><span>Tunnel length</span><span class="ctl"><input type="number" id="tl" value="5" min="2" step="0.5"><span class="unit">× size</span></span></div>
+          <div class="row"><span>Grid</span><select id="grid"><option value="draft">Draft · 720 × 300</option><option value="normal" selected>Normal · 960 × 400</option><option value="fine">Fine · 1440 × 600 (slower)</option><option value="ultra">Ultra · 1920 × 800 (slowest)</option></select></div>
+          <div class="row"><span>Max blockage</span><span class="ctl"><input type="number" id="blk" value="10" min="2" max="40" step="1"><span class="unit">%</span></span></div>
+          <div class="row"><span>Reference length</span><select id="ref"><option value="auto">Auto</option><option value="height">Frontal height</option><option value="chord">Chord (length)</option></select></div>
+          <div class="note">Air at 20 °C, 1 atm. Max blockage = part height ÷ tunnel height; real tunnels stay under about 10%.
+            Cd, Cl are corrected for blockage and averaged once the flow has crossed the tunnel. Auto reference: chord for the airfoil, frontal height otherwise.</div>
+        </div></details>
+      </div>
+    </section>
+    <button id="start" class="primary" disabled>Start simulation</button>
+    <div class="row" style="margin-top:-14px"><button class="ghost" id="saveProj" disabled>Save project…</button><span class="unit" style="text-align:right">open one by dropping its .aero2d file above</span></div>
+  </aside>
+  <div id="stage">
+    <div id="view"><canvas id="c" class="only2"></canvas><canvas id="ov" class="only2"></canvas><canvas id="c3" class="only3"></canvas><canvas id="ov3" class="only3"></canvas>
+      <div id="gp" class="panel bl" data-c="bl">
+        <div class="phead" title="Drag to move: it docks to the nearest corner"><span>Graphs</span><span class="pmini" id="gpMini"></span><button class="pbtn" aria-label="Collapse or expand">−</button></div>
+        <div class="pbody">
+          <div class="seg" id="gpSeg"><button data-v="cd" class="on">Cd</button><button data-v="cl">Cl</button><button data-v="drag">Drag</button><button data-v="lift">Lift</button><button data-v="cp" title="Pressure coefficient along the part's surface">Cp</button><button data-v="polar" title="Angle sweep: Cd, Cl and Cm over a range of angles">Polar</button><button data-v="gridchk" title="Grid check: the same run on each grid, to see if Cd still changes">Grid</button><button data-v="runs" title="Pinned runs side by side">Compare</button></div>
+          <canvas id="gpC" width="792" height="360"></canvas>
+          <div id="runs" hidden></div>
+          <div id="gchk" class="gpFoot" hidden><span>Coarse to fine, each until it settles (3D starts at Normal)</span><label title="Adds the Ultra grid: much slower, about 2 GB of GPU memory in 3D"><input type="checkbox" id="gcUltra"> with Ultra</label><button id="gcGo">Run grid check</button></div>
+          <div id="sweep" class="gpFoot" hidden><span>Angles from</span><input type="number" id="swFrom" value="-4" step="any" style="width:64px"> to <input type="number" id="swTo" value="12" step="any" style="width:64px"> step <input type="number" id="swStep" value="2" min="0.5" step="any" style="width:56px"> °<button id="swGo" title="Runs each angle until it settles (3 tunnel crossings), then the next">Run sweep</button></div>
+          <div class="gpFoot"><span id="gpStat"></span><button id="gpPng" title="Save this graph as an image">PNG</button><button id="gpCsv" title="Save the numbers as a spreadsheet file">CSV</button><button id="gpPin" title="Keep this run's averages for comparing">Pin run</button></div>
+        </div>
+      </div>
+      <div id="mon" class="panel tr" data-c="tr">
+        <div class="phead" title="Drag to move: it docks to the nearest corner"><span>Resources</span><span class="pmini" id="monMini"></span><button class="pbtn" aria-label="Collapse or expand">−</button></div>
+        <div class="pbody">
+          <div class="mrow"><span>CPU</span><b id="mCpu">–</b><canvas id="gCpu" width="432" height="60"></canvas></div>
+          <div class="mrow"><span>GPU</span><b id="mGpu">–</b><canvas id="gGpu" width="432" height="60"></canvas></div>
+          <div class="mrow"><span>RAM</span><b id="mRam">–</b><canvas id="gRam" width="432" height="60"></canvas></div>
+          <div id="monNote">This app only, last 60 s</div>
+        </div>
+      </div>
+    </div>
+    <div id="empty">Drop a part to preview its outline</div>
+    <div id="hud">
+      <div class="m"><small>Reynolds</small><b id="hRe">–</b></div>
+      <div class="m"><small>Cd</small><b id="hCd">–</b></div>
+      <div class="m"><small>Cl</small><b id="hCl">–</b></div>
+      <div class="m" title="Strouhal number: vortex shedding frequency × frontal height ÷ wind"><small>St</small><b id="hSt">–</b></div>
+      <div class="m" title="Pitching moment coefficient about 1/4 of the part's length from its front, nose up positive"><small>Cm ¼</small><b id="hCm">–</b></div>
+      <div class="m" title="Centre of pressure: where the lift acts, as % of the part's length from its front (– when there is almost no lift)"><small>Centre of pressure</small><b id="hCop">–</b></div>
+      <div class="m"><small>Drag</small><b id="hD">–</b></div>
+      <div class="m"><small>Lift</small><b id="hL">–</b></div>
+      <div class="m"><small>Time</small><b id="hT">–</b></div>
+      <div class="m"><small>Tunnel</small><b id="hTun">–</b></div>
+      <div class="m" id="hRefBox" hidden title="Known 2D cylinder at Re 100 (Park, Kwon & Choi 1998): Cd 1.33, St 0.165"><small>vs known answer</small><b id="hRef">–</b></div>
+      <div id="legend"><span id="lg0"></span><div id="bar"></div><span id="lg1"></span></div>
+    </div>
+  </div>
+</main>
+<div id="exp" hidden><div class="card">
+  <div class="top"><div><h1>Export</h1><p class="lead">Record the tunnel to a video, or save a still image.</p></div><button id="expClose" aria-label="Close">&times;</button></div>
+  <div class="grid">
+    <section>
+      <h3>Output</h3>
+      <div class="row"><span>Format</span><div class="seg" id="fmtSeg"><button data-v="mp4" class="on">MP4</button><button data-v="webm">WebM</button><button data-v="png">PNG</button></div></div>
+      <div class="row"><span>Resolution</span><select id="xRes"><option value="1">960 × 400</option><option value="1.5">1440 × 600</option><option value="2" selected>1920 × 800</option></select></div>
+      <div class="row"><span>Readouts + logo bar</span><input type="checkbox" class="switch" id="xOver" checked></div>
+      <div class="row vid"><span>Quality</span><select id="xBps"><option value="4e6">Standard · 4 Mbps</option><option value="1e7" selected>High · 10 Mbps</option><option value="2.5e7">Max · 25 Mbps</option></select></div>
+    </section>
+    <section class="vid">
+      <h3>Timing</h3>
+      <div class="row"><span>Video length</span><span class="ctl"><input type="number" id="xLen" value="10" min="1" max="600" step="1"><span class="unit">s</span></span></div>
+      <div class="row"><span>Frame rate</span><select id="xFps"><option>24</option><option selected>30</option><option>60</option></select></div>
+      <div class="row"><span>Speed</span><div class="seg" id="xMode"><button data-v="screen" class="on" title="Same pace as the live view: slow motion that shows the turbulence">As on screen</button><button data-v="real" title="1 s of video = 1 s of real air time">Real time</button><button data-v="custom">Custom</button></div></div>
+      <div class="row" id="xSpfRow"><span>Sim per frame</span><select id="xSpf"><option value="1">64 steps</option><option value="2" selected>128 steps</option><option value="4">256 steps</option><option value="8">512 steps</option></select></div>
+      <div class="row"><span>Start</span><div class="seg" id="xStart"><button data-v="now" class="on">From now</button><button data-v="zero">From t = 0</button></div></div>
+    </section>
+  </div>
+  <div id="sum">
+    <div class="m vid"><small>Frames</small><b id="sF">–</b></div>
+    <div class="m vid"><small>Air time / frame</small><b id="sDt">–</b></div>
+    <div class="m vid"><small>Air time span</small><b id="sSpan">–</b></div>
+    <div class="m vid"><small>Slow motion</small><b id="sSlow">–</b></div>
+    <div class="m vid"><small>Steps / frame</small><b id="sSpf">–</b></div>
+    <div class="m vid"><small>Render time ≈</small><b id="sEta">–</b></div>
+    <div class="m"><small>Size ≈</small><b id="sMB">–</b></div>
+  </div>
+  <div id="prog"><i></i></div>
+  <div class="foot"><span id="expMsg"></span></div>
+  <div class="foot"><button id="expCancel" hidden>Cancel</button><button class="primary" id="expGo">Record</button></div>
+</div></div>
+<script src="sim3d.js"></script>
+<script>
+// D2Q9 lattice Boltzmann on the GPU (WebGL2), regularized BGK + Smagorinsky LES, flow left -> right.
+// Grid row 0 is the top of the screen. STEPS = solver steps per export unit; the live view runs up to 2 * STEPS per 30 Hz tick (see LOAD), dye moves every DYE_EVERY steps.
+// ULAT: lattice wind speed. 0.1 grew grid noise into a blow-up near tau 0.5; 0.05 stays clean.
+// Grid size is a setting (Draft / Normal / Fine); allocGrid() rebuilds every grid-sized buffer and texture.
+// CS3: Smagorinsky constant, 3D: 0.3 there added so much eddy viscosity that the sphere at Re 1e4 read Cd 0.60
+// (0.51 with 0.1, measured 0.40); 0.05 was close to unstable and 0 diverged
+// 2D: a part in mid-air gets less LES and a lower viscosity floor (airfoil 4 deg: Cl 0.26 -> 0.59, real 0.66);
+// a part on the floor/roof keeps 0.3 and 1e-3: lower made its ground gap noisy (car Cd spread 0.17 -> 0.93)
+const STEPS = 64, DYE_EVERY = 8, ULAT = 0.05, CS3 = 0.1;
+const cs2 = () => pos === 'mid' ? 0.17 : 0.3, nuFloor2 = () => pos === 'mid' ? 5e-5 : 1e-3;
+const GRIDS = { draft: [720, 300], normal: [960, 400], fine: [1440, 600], ultra: [1920, 800] };
+let NX = 960, NY = 400, N = NX * NY, solid = new Uint8Array(N);
+// 3D mode (sim3d.js) reuses NX, NY, N, solid for its own grid and adds depth NZ; switching back to 2D re-allocates.
+const GRIDS3 = { draft: [192, 64, 64], normal: [256, 96, 96], fine: [320, 128, 128], ultra: [448, 160, 160] };   // ultra: about 2 GB of GPU memory
+let DIM = 2, NZ = 1, area3 = 1, plan3 = 1, vol3 = 0;   // 3D: frontal area, plan area (cells²), part volume (cells)
+const $ = id => document.getElementById(id);
+// logo: streamlines bending over an orange airfoil. One source for header, favicon/window icon and video overlay.
+const LOGO = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64"><rect width="64" height="64" rx="16" fill="#121418"/>
+<g fill="none" stroke-linecap="round" stroke-width="3.2"><path d="M9 21c10 0 14-5 25-5s15 3 21 3" stroke="#7cc4ff"/>
+<path d="M9 43c11 0 15 4 25 4s15-2 21-2" stroke="#7cc4ff" stroke-opacity=".5"/></g>
+<path d="M13 32c0-3.6 5.5-6.4 14-6.4 9 0 18 3.6 24 6.4-6 1.6-15 3.4-24 3.4-8.5 0-14-1.3-14-3.4z" fill="#ffb27a"/></svg>`;
+const LOGO_URL = 'data:image/svg+xml,' + encodeURIComponent(LOGO), logoImg = new Image();
+logoImg.src = LOGO_URL; $('logo').innerHTML = LOGO;
+document.head.append(Object.assign(document.createElement('link'), { rel: 'icon', href: LOGO_URL }));
+const cv = $('c');
+let mode = 'setup', paused = false, view = 'speed', src = null, polys = [], bb = null;
+let Lc = 1, chord = 1, frontH = 1, FxA = 0, FyA = 0, MzA = 0, it = 0, partY0 = -1, partY1 = -1, band = 'full';
+const V = { aoa: 0, size: 1, speed: 20, lines: 20, depth: 50, dots: 16 };      // last valid value of each slider/number pair
+// smoke rake rows [start, height], screen row 0 = top. 'part' = the part's height plus half of it above and below.
+function rakeBand() {
+  if (band === 'part' && partY0 >= 0) { const h = partY1 - partY0 + 1, a = Math.max(0, partY0 - h / 2); return [a, Math.min(NY, partY1 + 1 + h / 2) - a]; }
+  const f = { top: [0, 1 / 3], mid: [1 / 3, 1 / 3], bottom: [2 / 3, 1 / 3] }[band] || [0, 1];
+  return [f[0] * NY, f[1] * NY];
+}
+const num = id => +$(id).value;
+// same Reynolds number as the real case.
+// shortcut: floored, so grid Re is capped near ULAT*Lc/floor. 2D: nuFloor2 (above). 3D 2e-5 is stable with its LES and
+// let the sphere at Re 1e4 run at its real Re (Cd 0.65 -> 0.60).
+const nuLat = () => Math.max(DIM === 3 ? 2e-5 : nuFloor2(), ULAT * Lc / (V.speed * V.size / num('nu')));
+
+// ---------- STL ----------
+function parseSTL(buf) {
+  const dv = new DataView(buf);
+  if (buf.byteLength >= 84) {
+    const n = dv.getUint32(80, true);
+    if (84 + n * 50 === buf.byteLength) {
+      const t = new Float32Array(n * 9);
+      for (let i = 0; i < n; i++) for (let j = 0; j < 9; j++) t[i * 9 + j] = dv.getFloat32(84 + i * 50 + 12 + j * 4, true);
+      return t;
+    }
+  }
+  const txt = new TextDecoder().decode(buf);
+  const v = [...txt.matchAll(/vertex\s+(\S+)\s+(\S+)\s+(\S+)/g)].flatMap(m => [+m[1], +m[2], +m[3]]);
+  if (!v.length || v.some(isNaN)) throw new Error('Not a valid STL file');
+  return new Float32Array(v);
+}
+
+// ---------- DXF (ASCII): LINE, ARC, CIRCLE, ELLIPSE, LWPOLYLINE, POLYLINE, SPLINE -> closed loops ----------
+// shortcut: blocks (INSERT), hatches and 3D entities are ignored; explode blocks in CAD if the outline is missing.
+function parseDXF(text) {
+  const L = text.split(/\r?\n/), P = [];
+  for (let i = 0; i + 1 < L.length; i += 2) P.push([+L[i].trim(), L[i + 1].trim()]);
+  const iu = P.findIndex(p => p[1] === '$INSUNITS');
+  const units = iu >= 0 ? { 1: 0.0254, 4: 0.001, 5: 0.01, 6: 1 }[+P[iu + 1][1]] : undefined;
+  let i = P.findIndex(p => p[0] === 2 && p[1] === 'ENTITIES');
+  if (i < 0) throw new Error('DXF has no ENTITIES section');
+  const ents = [];
+  for (i++; i < P.length && !(P[i][0] === 0 && P[i][1] === 'ENDSEC'); i++)
+    if (P[i][0] === 0) ents.push({ type: P[i][1], g: [] }); else if (ents.length) ents[ents.length - 1].g.push(P[i]);
+  const get = (e, c, d = 0) => { const p = e.g.find(q => q[0] === c); return p ? +p[1] : d; };
+  const all = (e, c) => e.g.filter(q => q[0] === c).map(q => +q[1]);
+  const arc = (cx, cy, r, a0, a1) => {
+    if (a1 <= a0) a1 += 2 * Math.PI;
+    const n = Math.max(8, Math.ceil((a1 - a0) / 0.05)), o = [];
+    for (let k = 0; k <= n; k++) { const a = a0 + (a1 - a0) * k / n; o.push(cx + r * Math.cos(a), cy + r * Math.sin(a)); }
+    return o;
+  };
+  const bulged = (vs, closed) => {             // vs: [{x,y,b}], b = bulge (tan of quarter arc angle)
+    const o = [vs[0].x, vs[0].y], n = closed ? vs.length : vs.length - 1;
+    for (let k = 0; k < n; k++) {
+      const p = vs[k], q = vs[(k + 1) % vs.length];
+      if (Math.abs(p.b) > 1e-9) {
+        const dx = q.x - p.x, dy = q.y - p.y, c = Math.hypot(dx, dy), s = p.b * c / 2, r = (c * c / 4 + s * s) / (2 * s);
+        const cx = (p.x + q.x) / 2 - dy / c * (r - s), cy = (p.y + q.y) / 2 + dx / c * (r - s);
+        const a0 = Math.atan2(p.y - cy, p.x - cx), th = 4 * Math.atan(p.b), R = Math.hypot(p.x - cx, p.y - cy);
+        const m = Math.max(4, Math.ceil(Math.abs(th) / 0.05));
+        for (let j = 1; j <= m; j++) o.push(cx + R * Math.cos(a0 + th * j / m), cy + R * Math.sin(a0 + th * j / m));
+      } else o.push(q.x, q.y);
+    }
+    return o;
+  };
+  const curves = [], ocs = (e, pts) => { if (get(e, 230, 1) < 0) for (let k = 0; k < pts.length; k += 2) pts[k] = -pts[k]; return pts; };
+  for (let k = 0; k < ents.length; k++) {
+    const e = ents[k], D = Math.PI / 180;
+    if (e.type === 'LINE') curves.push([get(e, 10), get(e, 20), get(e, 11), get(e, 21)]);
+    else if (e.type === 'CIRCLE') curves.push(ocs(e, arc(get(e, 10), get(e, 20), get(e, 40), 0, 2 * Math.PI)));
+    else if (e.type === 'ARC') curves.push(ocs(e, arc(get(e, 10), get(e, 20), get(e, 40), get(e, 50) * D, get(e, 51) * D)));
+    else if (e.type === 'ELLIPSE') {
+      const cx = get(e, 10), cy = get(e, 20), mx = get(e, 11), my = get(e, 21), ra = get(e, 40, 1);
+      let t0 = get(e, 41), t1 = get(e, 42, 2 * Math.PI); if (t1 <= t0) t1 += 2 * Math.PI;
+      const o = [], n = Math.max(16, Math.ceil((t1 - t0) / 0.05));
+      for (let j = 0; j <= n; j++) { const t = t0 + (t1 - t0) * j / n, c = Math.cos(t), s = Math.sin(t); o.push(cx + mx * c - my * ra * s, cy + my * c + mx * ra * s); }
+      curves.push(ocs(e, o));
+    } else if (e.type === 'LWPOLYLINE') {
+      const vs = [];
+      for (const [c, v] of e.g) { if (c === 10) vs.push({ x: +v, y: 0, b: 0 }); else if (c === 20 && vs.length) vs[vs.length - 1].y = +v; else if (c === 42 && vs.length) vs[vs.length - 1].b = +v; }
+      if (vs.length > 1) curves.push(ocs(e, bulged(vs, get(e, 70) & 1)));
+    } else if (e.type === 'POLYLINE') {
+      const vs = [], closed = get(e, 70) & 1, skip = get(e, 70) & (16 | 64); // 16/64 = 3D mesh
+      while (ents[k + 1] && ents[k + 1].type === 'VERTEX') { const v = ents[++k]; vs.push({ x: get(v, 10), y: get(v, 20), b: get(v, 42) }); }
+      if (vs.length > 1 && !skip) curves.push(ocs(e, bulged(vs, closed)));
+    } else if (e.type === 'SPLINE') {
+      const p = get(e, 71, 3), U = all(e, 40), cx = all(e, 10), cy = all(e, 20), W = all(e, 41), n = cx.length;
+      if (n > p && U.length === n + p + 1) curves.push(bspline(cx, cy, W.length === n ? W : cx.map(() => 1), U, p, n * 12));
+      else { const fx = all(e, 11), fy = all(e, 21); if (fx.length > 1) curves.push(fx.flatMap((x, j) => [x, fy[j]])); }
+    }
+  }
+  if (!curves.length) throw new Error('No outline found in DXF (blocks are not read: explode them first)');
+  return { loops: chain(curves), units };
+}
+function bspline(X, Y, W, U, p, samples) {   // de Boor on homogeneous points (handles NURBS weights)
+  const n = X.length, o = [], u0 = U[p], u1 = U[n];
+  for (let s = 0; s <= samples; s++) {
+    const u = u0 + (u1 - u0) * s / samples;
+    let k = p; while (k < n - 1 && U[k + 1] <= u) k++;
+    const d = [];
+    for (let j = 0; j <= p; j++) { const q = k - p + j; d.push([X[q] * W[q], Y[q] * W[q], W[q]]); }
+    for (let r = 1; r <= p; r++) for (let j = p; j >= r; j--) {
+      const q = k - p + j, den = U[q + p - r + 1] - U[q], a = den ? (u - U[q]) / den : 0;
+      for (let c = 0; c < 3; c++) d[j][c] = (1 - a) * d[j - 1][c] + a * d[j][c];
+    }
+    o.push(d[p][0] / d[p][2], d[p][1] / d[p][2]);
+  }
+  return o;
+}
+function chain(curves) {   // join curves end-to-end into loops (DXF outlines are usually separate lines/arcs)
+  let x0 = Infinity, x1 = -Infinity, y0 = Infinity, y1 = -Infinity;
+  for (const c of curves) for (let k = 0; k < c.length; k += 2) { x0 = Math.min(x0, c[k]); x1 = Math.max(x1, c[k]); y0 = Math.min(y0, c[k + 1]); y1 = Math.max(y1, c[k + 1]); }
+  const tol = Math.hypot(x1 - x0, y1 - y0) * 1e-4 || 1e-9;
+  const near = (c, j, x, y) => Math.abs(c[j] - x) < tol && Math.abs(c[j + 1] - y) < tol;
+  const rev = c => { const o = []; for (let k = c.length - 2; k >= 0; k -= 2) o.push(c[k], c[k + 1]); return o; };
+  const loops = [], open = [];
+  for (const c of curves) (near(c, 0, c[c.length - 2], c[c.length - 1]) && c.length > 4 ? loops : open).push(c);
+  while (open.length) {
+    let cur = open.pop();
+    for (let pass = 0; pass < 2; pass++) {
+      for (;;) {
+        const x = cur[cur.length - 2], y = cur[cur.length - 1];
+        const i = open.findIndex(c => near(c, 0, x, y) || near(c, c.length - 2, x, y));
+        if (i < 0) break;
+        const c = open.splice(i, 1)[0];
+        cur = cur.concat((near(c, 0, x, y) ? c : rev(c)).slice(2));
+      }
+      cur = rev(cur);   // second pass grows the other end
+    }
+    loops.push(cur);
+  }
+  return loops;
+}
+
+// ---------- geometry ----------
+// SolidWorks views, as [screen-right, screen-up]: Right view looks along -X (Z points left).
+const PROJ = { right: (x, y, z) => [-z, y], front: (x, y, z) => [x, y], top: (x, y, z) => [x, -z] };
+const DEPTH_AXIS = { right: 0, front: 2, top: 1 };   // the model axis each view looks along
+let polyTris = false, cut = 'sil';   // polyTris: polys are STL triangles (filled one by one), else closed loops (even-odd)
+// Section: slice the mesh with a plane at `depth` (0-1) along the view axis and join the cut segments into loops.
+// Unlike the silhouette, this keeps holes and channels that the cut passes through.
+function section(t, view, depth) {
+  const P = PROJ[view], ax = DEPTH_AXIS[view];
+  let lo = Infinity, hi = -Infinity;
+  for (let i = ax; i < t.length; i += 3) { lo = Math.min(lo, t[i]); hi = Math.max(hi, t[i]); }
+  const d = lo + (hi - lo) * depth + (hi - lo) * 1e-7, segs = [];   // tiny offset: no vertex sits exactly on the cut
+  for (let i = 0; i < t.length; i += 9) {
+    const pts = [];
+    for (const [a, b] of [[0, 3], [3, 6], [6, 0]]) {
+      const sa = t[i + a + ax] - d, sb = t[i + b + ax] - d;
+      if ((sa < 0) === (sb < 0)) continue;
+      const k = sa / (sa - sb), q = [0, 1, 2].map(c => t[i + a + c] + k * (t[i + b + c] - t[i + a + c]));
+      pts.push(...P(q[0], q[1], q[2]));
+    }
+    if (pts.length === 4) segs.push(pts);
+  }
+  return segs.length ? chain(segs) : [];
+}
+function project() {
+  polys = []; polyTris = false;
+  if (src?.kind === 'sample') polys = naca2412();
+  else if (src?.kind === 'cyl') polys = [Array.from({ length: 128 }, (_, i) => [0.005 * Math.cos(i * Math.PI / 64), 0.005 * Math.sin(i * Math.PI / 64)]).flat()];   // D = 10 mm
+  else if (src?.kind === 'dxf') polys = src.loops;
+  else if (src?.kind === 'stl' && cut === 'sec') polys = section(src.tris, $('plane').value, V.depth / 100);
+  else if (src?.tris) {   // STL, SolidWorks, or the 3D check sphere: silhouette
+    const P = PROJ[planeOf()], t = src.tris; polyTris = true;
+    for (let i = 0; i < t.length; i += 9) {
+      const a = P(t[i], t[i + 1], t[i + 2]), b = P(t[i + 3], t[i + 4], t[i + 5]), c = P(t[i + 6], t[i + 7], t[i + 8]);
+      polys.push([a[0], a[1], b[0], b[1], c[0], c[1]]);
+    }
+  }
+  bb = null; if (!polys.length) return;
+  let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity;
+  for (const p of polys) for (let j = 0; j < p.length; j += 2) {
+    x0 = Math.min(x0, p[j]); x1 = Math.max(x1, p[j]); y0 = Math.min(y0, p[j + 1]); y1 = Math.max(y1, p[j + 1]);
+  }
+  bb = { x0, y0, x1, y1, w: (x1 - x0) || 1e-9, h: (y1 - y0) || 1e-9 };
+}
+function naca2412() {
+  const m = .02, p = .4, t = .12, up = [], lo = [];
+  for (let i = 0; i <= 80; i++) {
+    const x = (1 - Math.cos(Math.PI * i / 80)) / 2;
+    const yt = 5 * t * (.2969 * Math.sqrt(x) - .126 * x - .3516 * x * x + .2843 * x ** 3 - .1015 * x ** 4);
+    const yc = x < p ? m / p / p * (2 * p * x - x * x) : m / (1 - p) ** 2 * (1 - 2 * p + 2 * p * x - x * x);
+    up.push(x, yc + yt); lo.unshift(x, yc - yt);
+  }
+  return [up.concat(lo)];
+}
+// ---------- built-in 3D samples (metres; x = length, nose at 0; y = up, ground at 0; z = width) ----------
+// closed body from rings of equal point count: side quads plus a fan cap at each end, all wound the same way
+function loft(rings, out) {
+  const K = rings[0].length, T = (a, b, c) => out.push(...a, ...b, ...c);
+  const mid = r => r.reduce((m, q) => m.map((v, i) => v + q[i] / K), [0, 0, 0]);
+  for (let i = 0; i + 1 < rings.length; i++) for (let k = 0; k < K; k++) {
+    const a = rings[i][k], b = rings[i + 1][k], c = rings[i + 1][(k + 1) % K], d = rings[i][(k + 1) % K]; T(a, b, c); T(a, c, d);
+  }
+  const r0 = rings[0], r1 = rings.at(-1), f = mid(r0), g = mid(r1);
+  for (let k = 0; k < K; k++) { T(f, r0[k], r0[(k + 1) % K]); T(g, r1[(k + 1) % K], r1[k]); }
+  return out;
+}
+function wingTris(span = 2) {   // the NACA 2412 section, straight and untwisted
+  const p = naca2412()[0], ring = z => { const r = []; for (let i = 0; i + 2 < p.length; i += 2) r.push([p[i], p[i + 1], z]); return r; };   // last point repeats the nose
+  return new Float32Array(loft([ring(-span / 2), ring(span / 2)], []));
+}
+// a generic 4-door sedan (no real model): body lofted from rounded cross-sections along its length, a narrower cabin
+// above the beltline, and 4 tyres as separate bodies touching the ground, so Spin wheels finds them
+function carTris() {
+  const L = 4.6, out = [];
+  const curve = P => t => {   // Catmull-Rom through key points [t, value]
+    let i = 1; while (i < P.length - 1 && P[i][0] < t) i++;
+    const p0 = P[Math.max(0, i - 2)][1], p1 = P[i - 1][1], p2 = P[i][1], p3 = P[Math.min(P.length - 1, i + 1)][1], u = Math.max(0, Math.min(1, (t - P[i - 1][0]) / (P[i][0] - P[i - 1][0])));
+    return .5 * (2 * p1 + (p2 - p0) * u + (2 * p0 - 5 * p1 + 4 * p2 - p3) * u * u + (3 * p1 - p0 - 3 * p2 + p3) * u ** 3);
+  };
+  const top = curve([[0, .52], [.02, .64], [.06, .74], [.15, .82], [.30, .90], [.36, 1.0], [.47, 1.38], [.55, 1.44], [.66, 1.42], [.78, 1.2], [.85, 1.06], [.95, 1.04], [.99, .95], [1, .8]]);
+  const bot = curve([[0, .4], [.03, .26], [.08, .18], [.5, .17], [.88, .18], [.97, .3], [1, .42]]);
+  const half = curve([[0, .6], [.04, .82], [.12, .91], [.5, .925], [.85, .91], [.96, .84], [1, .7]]);
+  const rings = [], M = 90, K = 48, n = 3.2, belt = .95;
+  for (let i = 0; i <= M; i++) {
+    const t = .5 - .5 * Math.cos(Math.PI * i / M), yt = top(t), yb = bot(t), hw = half(t), yc = (yt + yb) / 2, hh = (yt - yb) / 2, r = [];   // denser at the ends
+    for (let k = 0; k < K; k++) {
+      const a = 2 * Math.PI * k / K, sy = Math.sin(a), sz = Math.cos(a), y = yc + hh * Math.sign(sy) * Math.abs(sy) ** (2 / n);
+      const tum = 1 - .28 * Math.min(1, Math.max(0, (y - belt) / Math.max(.01, yt - belt))) ** 2;   // cabin narrows toward the roof
+      r.push([t * L, y, hw * tum * Math.sign(sz) * Math.abs(sz) ** (2 / n)]);
+    }
+    rings.push(r);
+  }
+  loft(rings, out);
+  const R = .33, W = .22;
+  for (const x of [.92, .92 + 2.75]) for (const zc of [-.79, .79]) {   // wheelbase 2.75 m, track 1.58 m
+    const ring = z => Array.from({ length: 36 }, (_, k) => [x + R * Math.cos(2 * Math.PI * k / 36), R + R * Math.sin(2 * Math.PI * k / 36), z]);
+    loft([ring(zc + W / 2), ring(zc - W / 2)], out);   // wound the same way as the body: opposite winding cancelled the overlap to air
+  }
+  return new Float32Array(out);
+}
+// Ahmed body (Ahmed, Ramm & Faltin 1984), the standard car-like test shape with measured drag: 1.044 x 0.389 x 0.288 m,
+// 0.1 m radius on the front edges, a 0.222 m rear slant at phi, on 4 stilts (30 mm, 0.05 m high). Sharp rear edges.
+function ahmedTris(phi = 25) {
+  const L = 1.044, W = .389, H = .288, R = .1, S = .222, c = .05, a = phi * Math.PI / 180, xs = L - S * Math.cos(a), m = 12, out = [];
+  const ring = (x, inset) => {   // rectangle cross-section, inset by the front radius, top cut by the slant
+    const h = x > xs ? H - (x - xs) * Math.tan(a) : H, y0 = c + inset, y1 = c + h - inset, z = W / 2 - inset, r = [];
+    for (let i = 0; i < m; i++) r.push([x, y0, -z + 2 * z * i / m]);
+    for (let i = 0; i < m; i++) r.push([x, y0 + (y1 - y0) * i / m, z]);
+    for (let i = 0; i < m; i++) r.push([x, y1, z - 2 * z * i / m]);
+    for (let i = 0; i < m; i++) r.push([x, y1 - (y1 - y0) * i / m, -z]);
+    return r;
+  };
+  const rings = [];
+  for (let i = 0; i <= 12; i++) { const t = i / 12 * Math.PI / 2; rings.push(ring(R - R * Math.cos(t), R - R * Math.sin(t))); }   // front radius
+  rings.push(ring(xs, 0), ring(L, 0));
+  loft(rings, out);
+  for (const x of [.163, .633]) for (const z of [-.1635, .1635]) {   // stilts: end at the body's floor, no overlap
+    const st = y => Array.from({ length: 16 }, (_, k) => [x + .015 * Math.cos(2 * Math.PI * k / 16), y, z - .015 * Math.sin(2 * Math.PI * k / 16)]);
+    loft([st(0), st(c)], out);
+  }
+  return new Float32Array(out);
+}
+const SAMPLES = { sample: () => ({ kind: 'sample', tris: wingTris(), label: 'NACA 2412 airfoil · 1 m chord (3D: 2 m span wing)' }),
+  car: () => ({ kind: 'car', tris: carTris(), label: 'Sample car · generic sedan, 4.6 m, 4 wheels' }),
+  ahmed: () => ({ kind: 'ahmed', tris: ahmedTris(25), label: 'Ahmed body, 25° slant, 40 m/s · measured Cd 0.285' }) };
+const planeOf = () => src?.kind === 'stl' ? $('plane').value : 'front';   // built-in parts are made in the front view's axes
+// Size defaults to the part's real longest outline dimension (sample airfoil: 1 m chord).
+function autoSize() { if (bb) setPair('size', Math.max(bb.w, bb.h) * (['sample', 'cyl', 'sph', 'car', 'ahmed'].includes(src.kind) ? 1 : num('units'))); }
+function geometryChanged() {
+  // leaving a check: the user's wind back, and Reference area back to Auto (the cylinder/sphere set Height: an airfoil read 8x high)
+  if (!CHECKS.includes(src?.kind) && windBeforeCyl !== null) { setPair('speed', windBeforeCyl); windBeforeCyl = null; $('ref').value = 'auto'; }
+  // sample car in 3D: a 3 x length tunnel gives 3 cells of air under it (at 5 the floor grip closed the gap); given back after
+  const car3 = (src?.kind === 'car' || src?.kind === 'ahmed') && DIM === 3;
+  if (car3 && tlBeforeCar === null && num('tl') > 3) { tlBeforeCar = $('tl').value; $('tl').value = 3; }
+  else if (!car3 && tlBeforeCar !== null) { $('tl').value = tlBeforeCar; tlBeforeCar = null; }
+  project(); autoSize(); reset();
+  $('start').disabled = $('saveProj').disabled = !bb; $('empty').style.display = bb ? 'none' : ''; $('plane').disabled = src?.kind !== 'stl';
+  document.querySelectorAll('.stlOnly').forEach(e => e.style.display = src?.kind === 'stl' && (cut === 'sec' || !e.classList.contains('secOnly')) ? '' : 'none');
+  if (src?.label) { $('info').textContent = src.label; $('info').classList.remove('err'); }
+  if (src?.kind === 'stl' && cut === 'sec' && !bb) { $('info').textContent = `The cut at ${V.depth}% misses the part: move Cut depth.`; $('info').classList.add('err'); }
+}
+async function openFile(file) {
+  const ext = file.name.split('.').pop().toLowerCase(), info = $('info');
+  try {
+    if (ext === 'aero2d') return await loadProject(JSON.parse(await file.text()), file.name);
+    if (ext === 'stl') {
+      const t = parseSTL(await file.arrayBuffer());
+      if (!t.length) throw new Error('STL has no triangles');
+      src = { kind: 'stl', tris: t }; info.textContent = `${file.name} · ${t.length / 9} triangles`;
+    } else if (ext === 'dxf') {
+      const d = parseDXF(await file.text());
+      if (d.units) $('units').value = d.units;
+      src = { kind: 'dxf', loops: d.loops }; info.textContent = `${file.name} · ${d.loops.length} contour(s)`;
+    } else if ((ext === 'sldprt' || ext === 'sldasm') && window.aeroCad) {   // desktop app: SolidWorks exports it for us
+      info.classList.remove('err'); info.textContent = `Opening ${file.name} in SolidWorks… (the first time can take a minute)`;
+      const r = await aeroCad.convert(file);
+      if (!r.ok) throw new Error(r.msg);
+      const t = parseSTL(r.data.buffer.slice(r.data.byteOffset, r.data.byteOffset + r.data.byteLength));
+      if (!t.length) throw new Error('SolidWorks exported an empty STL');
+      src = { kind: 'stl', tris: t }; info.textContent = `${file.name} · via SolidWorks · ${t.length / 9} triangles`;
+      $('units').value = '0.001';   // SolidWorks STL export is in mm by default
+    } else if (ext === 'sldprt' || ext === 'sldasm') throw new Error('SolidWorks file: drag it onto "Convert SolidWorks to STL.vbs" (in the app\'s install folder, under "resources"), then open the .stl it makes.');
+    else if (ext === 'dwg') throw new Error('DWG is a closed format: in AutoCAD use Save As → DXF, then open the .dxf.');
+    else throw new Error('Unsupported file type');
+    src.label = info.textContent; info.classList.remove('err'); geometryChanged();
+  } catch (err) { info.textContent = err.message; info.classList.add('err'); }
+}
+
+// ---------- project files (.aero2d): the part itself plus every setting, as JSON ----------
+const PROJ_IDS = ['plane', 'flip', 'nu', 'dens', 'units', 'tl', 'grid', 'blk', 'ref', 'smoke', 'pulse', 'wheels'];
+const toB64 = f32 => { const b = new Uint8Array(f32.buffer, f32.byteOffset, f32.byteLength); let s = ''; for (let i = 0; i < b.length; i += 32768) s += String.fromCharCode(...b.subarray(i, i + 32768)); return btoa(s); };
+const fromB64 = s => { const b = Uint8Array.from(atob(s), ch => ch.charCodeAt(0)); return new Float32Array(b.buffer); };
+$('saveProj').onclick = () => {
+  const p = { app: 'aero2d', v: 1, dim: DIM, label: src.label || $('info').textContent, V: { ...V }, pos, band, cut,
+    src: src.kind === 'stl' || src.kind === 'sph' ? { kind: src.kind, tris: toB64(src.tris) } : src.kind === 'dxf' ? { kind: 'dxf', loops: src.loops } : { kind: src.kind },
+    inputs: Object.fromEntries(PROJ_IDS.map(id => [id, $(id).type === 'checkbox' ? $(id).checked : $(id).value])) };
+  download(new Blob([JSON.stringify(p)], { type: 'application/json' }), 'aero2d', 'aero3d-project');
+};
+async function loadProject(p, name) {
+  tlBeforeCar = null;   // the project's own Tunnel length wins over one kept from the sample car
+  if (p?.app !== 'aero2d' || !p.src) throw new Error(`${name} is not an Aero 3D project`);
+  for (const [id, v] of Object.entries(p.inputs || {})) if ($(id)) $(id).type === 'checkbox' ? ($(id).checked = v) : ($(id).value = v);
+  if (!(await setDim(p.dim || 2))) return; if (DIM === 2) allocGrid($('grid').value); $('smoke').onchange();
+  src = p.src.tris ? { kind: p.src.kind, tris: fromB64(p.src.tris) } : SAMPLES[p.src.kind] ? SAMPLES[p.src.kind]() : { ...p.src };
+  src.label = p.label || name;
+  const mark = (id, v) => { for (const b of $(id).children) b.classList.toggle('on', b.dataset.v === v); return v; };
+  cut = mark('cutSeg', p.cut || 'sil'); band = mark('bandSeg', p.band || 'full'); pos = mark('posSeg', p.pos || 'mid');
+  Object.assign(V, p.V || {}); geometryChanged();
+  for (const [k, v] of Object.entries(p.V || {})) if ($(k)) setPair(k, v);   // after geometryChanged, which auto-sizes
+  reset(); $('info').textContent = `${name} · ${src.label}`;
+}
+
+// ---------- geometry -> solid mask (rasterised with a 2D canvas) ----------
+// Paint the part with the mask's placement. R = pixels per grid cell, dy = Floor/Roof shift in cells, lw = stroke width in cells.
+function partPaint(c, s, R, dy, color, lw) {
+  c.setTransform(R, 0, 0, R, 0, R * dy);
+  c.translate(NX * 0.3, NY / 2); c.rotate(V.aoa * Math.PI / 180);
+  c.scale($('flip').checked ? -s : s, -s); c.translate(-(bb.x0 + bb.x1) / 2, -(bb.y0 + bb.y1) / 2);
+  c.fillStyle = c.strokeStyle = color; c.lineWidth = lw / s; c.lineJoin = 'round';
+  const trace = p => { c.moveTo(p[0], p[1]); for (let j = 2; j < p.length; j += 2) c.lineTo(p[j], p[j + 1]); c.closePath(); };
+  if (polyTris) for (const p of polys) { c.beginPath(); trace(p); c.fill(); c.stroke(); }
+  else { c.beginPath(); polys.forEach(trace); c.fill('evenodd'); c.stroke(); } // even-odd: inner loops are holes
+}
+// Smooth picture of the part, drawn as vectors over the sim at OV_R x the grid so it isn't pixelated.
+// Outline = the part painted wide in the edge colour, then the body painted on top: only the outer ring stays,
+// so an STL's inner triangle edges never show.
+const OV_R = 3, ov = $('ov'), ovc = ov.getContext('2d');
+function drawOverlay(s, dy) {
+  ovc.setTransform(1, 0, 0, 1, 0, 0); ovc.clearRect(0, 0, ov.width, ov.height);
+  if (!bb) return;
+  partPaint(ovc, s, OV_R, dy, '#aeb8c6', 2.6);
+  partPaint(ovc, s, OV_R, dy, '#343840', 0.2);
+}
+function buildMask() {
+  solid.fill(0); if (!bb) return drawOverlay();
+  // part height capped at "Max blockage" of the tunnel height so the walls distort the flow less
+  const s = Math.min(NX / num('tl') / Math.max(bb.w, bb.h), Math.min(0.4, Math.max(0.02, num('blk') / 100)) * NY / bb.h);
+  Lc = s * Math.max(bb.w, bb.h);
+  const oc = document.createElement('canvas'); oc.width = NX; oc.height = NY;
+  const c = oc.getContext('2d', { willReadFrequently: true });
+  partPaint(c, s, 1, 0, '#fff', 1);   // 1-cell stroke closes seams between tiny triangles
+  const a = c.getImageData(0, 0, NX, NY).data;
+  const rows = new Uint8Array(NY), cols = new Uint8Array(NX);
+  for (let k = 0; k < N; k++) if ((solid[k] = a[k * 4 + 3] > 100 ? 1 : 0)) { rows[(k / NX) | 0] = 1; cols[k % NX] = 1; }
+  // Floor / Roof: shift the mask so the part touches that wall (row NY-1 is the floor on screen)
+  const top = rows.indexOf(1), bot = rows.lastIndexOf(1), sh = pos === 'floor' ? NY - 1 - bot : pos === 'roof' ? -top : 0;
+  drawOverlay(s, sh);
+  if (top >= 0 && sh) { solid.copyWithin(Math.max(0, sh) * NX, Math.max(0, -sh) * NX, (NY - Math.max(0, sh)) * NX); solid.fill(0, ...(sh > 0 ? [0, sh * NX] : [(NY + sh) * NX])); }
+  // grip: close only gaps of <= 2 cells to that wall, so no thin slit pumps air (it gave Cd -8 on a tilted car);
+  // larger gaps stay open, so air flows under a car body (filling every column blocked it)
+  if (top >= 0 && pos !== 'mid') for (let x = 0; x < NX; x++) {
+    if (pos === 'floor') { let y = NY - 1; while (y >= 0 && !solid[y * NX + x]) y--; if (y >= 0 && NY - 1 - y <= 2) for (; y < NY; y++) solid[y * NX + x] = 1; }
+    else { let y = 0; while (y < NY && !solid[y * NX + x]) y++; if (y < NY && y <= 2) for (; y >= 0; y--) solid[y * NX + x] = 1; }
+  }
+  for (let x = 0; x < 2; x++) for (let y = 0; y < NY; y++) solid[y * NX + x] = 0; // keep inlet open
+  // air pockets sealed inside the part (gaps between mesh triangles) trap sloshing air that adds a fake force: make them solid
+  const seen = new Uint8Array(N), stack = [];
+  for (let y = 0; y < NY; y++) { seen[y * NX] = 1; stack.push(y * NX); }
+  while (stack.length) {
+    const k = stack.pop(), x = k % NX, y = (k / NX) | 0;
+    for (let dy = -1; dy <= 1; dy++) for (let dx = -1; dx <= 1; dx++) {
+      const xx = x + dx, yy = y + dy, q = yy * NX + xx;
+      if (xx >= 0 && xx < NX && yy >= 0 && yy < NY && !seen[q] && !solid[q]) { seen[q] = 1; stack.push(q); }
+    }
+  }
+  // mark them 2 = still air: drawn as a hole, started at rest so nothing sloshes (a 2D hole is sealed, no flow can get in)
+  for (let k = 0; k < N; k++) if (!seen[k] && !solid[k]) solid[k] = 2;
+  rows.fill(0); for (let k = 0; k < N; k++) if (solid[k]) rows[(k / NX) | 0] = 1;   // recount: the gap fill can add rows
+  partY0 = rows.indexOf(1); partY1 = rows.lastIndexOf(1);
+  frontH = Math.max(1, rows.reduce((q, v) => q + v, 0)); chord = Math.max(1, cols.reduce((q, v) => q + v, 0));
+  partX0 = cols.indexOf(1); partX1 = cols.lastIndexOf(1); mref = [partX0 + .25 * lenX(), (partY0 + partY1 + 1) / 2];
+  // model outline point -> grid (cells, y down), the same placement as partPaint plus the Floor/Roof shift
+  const fl = $('flip').checked ? -s : s, th = V.aoa * Math.PI / 180, cx = (bb.x0 + bb.x1) / 2, cy = (bb.y0 + bb.y1) / 2;
+  const toGrid = (u, v) => { const a = (u - cx) * fl, b = (v - cy) * -s; return [a * Math.cos(th) - b * Math.sin(th) + NX * .3, a * Math.sin(th) + b * Math.cos(th) + NY / 2 + sh]; };
+  wallQ2(toGrid);
+  // wheels (side outline): separate round bodies of the STL whose bottom touches the floor
+  wheels = [];
+  if (wheelsOn() && src?.tris && top >= 0) {
+    const P = PROJ[planeOf()];
+    for (const b of meshBodies(src.tris, P)) {
+      const w = b.hi[0] - b.lo[0], h = b.hi[1] - b.lo[1], r = s * (w + h) / 4;
+      if (Math.abs(w - h) > .15 * Math.max(w, h) || r < 2) continue;   // not round in this view, or too small
+      const [x, y] = toGrid((b.lo[0] + b.hi[0]) / 2, (b.lo[1] + b.hi[1]) / 2);
+      if (NY - (y + r) > 3) continue;   // not on the floor (hubs, axles, mirrors)
+      addWheel({ x, y, r, w: ULAT / r });
+    }
+  }
+}
+// 2D curved walls (as wallQ3 in 3D): for each air cell's link into the part, where along it the real outline is
+// (q = 0-1 of the link), so the wall is the outline and not grid steps (steps read as roughness: airfoil Cd 10x high).
+// q2[0] holds links 1-4, q2[1] links 5-8 (RGBA per cell); 0 = not found (plain bounce-back). Edges binned in 4-cell squares.
+const E2 = [[0, 0], [1, 0], [0, 1], [-1, 0], [0, -1], [1, 1], [-1, 1], [-1, -1], [1, -1]];
+let q2 = [new Float32Array(0), new Float32Array(0)];
+function wallQ2(toGrid) {
+  q2 = [new Float32Array(N * 4), new Float32Array(N * 4)];
+  const edges = [], bins = new Map(), B = 4, bin = (x, y) => (x >> 2) + ',' + (y >> 2);
+  for (const p of polys) {
+    const n = p.length / 2;
+    for (let j = 0; j < n; j++) edges.push([...toGrid(p[2 * j], p[2 * j + 1]), ...toGrid(p[2 * ((j + 1) % n)], p[2 * ((j + 1) % n) + 1])]);
+  }
+  edges.forEach((e, k) => {
+    for (let bx = Math.floor(Math.min(e[0], e[2]) / B); bx <= Math.floor(Math.max(e[0], e[2]) / B); bx++)
+      for (let by = Math.floor(Math.min(e[1], e[3]) / B); by <= Math.floor(Math.max(e[1], e[3]) / B); by++) {
+        const key = bx + ',' + by; if (!bins.has(key)) bins.set(key, []); bins.get(key).push(k);
+      }
+  });
+  for (let y = 0; y < NY; y++) for (let x = 0; x < NX; x++) {
+    if (solid[y * NX + x]) continue;
+    for (let i = 1; i < 9; i++) {
+      const qx = x - E2[i][0], qy = y - E2[i][1];
+      if (qx < 0 || qy < 0 || qx >= NX || qy >= NY || solid[qy * NX + qx] !== 1) continue;
+      // segment from this cell's centre 1.5 links toward the solid cell; first outline crossing, as a fraction of one link
+      const ax = x + .5, ay = y + .5, dx = -1.5 * E2[i][0], dy = -1.5 * E2[i][1];
+      let best = Infinity;
+      for (const key of new Set([bin(x, y), bin(qx, qy), bin(x, qy), bin(qx, y), bin(Math.floor(ax + dx), Math.floor(ay + dy))]))
+        for (const k of bins.get(key) || []) {
+          const [x0, y0, x1, y1] = edges[k], ex = x1 - x0, ey = y1 - y0, den = dx * ey - dy * ex; if (Math.abs(den) < 1e-12) continue;
+          const t = ((x0 - ax) * ey - (y0 - ay) * ex) / den, u = ((x0 - ax) * dy - (y0 - ay) * dx) / den;
+          if (t >= 0 && t <= 1 && u >= 0 && u <= 1) best = Math.min(best, t * 1.5);
+        }
+      if (best < Infinity) q2[i < 5 ? 0 : 1][(y * NX + x) * 4 + (i - 1) % 4] = Math.max(.01, Math.min(1, best));
+    }
+  }
+}
+// moment point and spinning wheels (grid cells), shared by 2D and 3D
+let mref = [0, 0], wheels = [];
+const wheelsOn = () => pos === 'floor' && $('wheels').checked;
+function addWheel(h) {   // a tyre's rim or hub on the same axle is the same wheel: keep the biggest
+  const o = wheels.find(q => Math.hypot(q.x - h.x, q.y - h.y) < 2 && (h.z0 === undefined || (h.z0 <= q.z1 && h.z1 >= q.z0)));
+  if (!o) { if (wheels.length < 8) wheels.push(h); } else if (h.r > o.r) Object.assign(o, h);   // the solvers take 8
+}
+function wheelMsg() {
+  if (wheelsOn()) $('msg').textContent = wheels.length ? `${wheels.length} wheel${wheels.length > 1 ? 's' : ''} spinning at road speed.`
+    : 'No wheels found: tyres must be separate round bodies in the STL, touching the floor.';
+}
+// separate bodies of an STL (triangles joined by shared corners), each with its bounding box in the projection P
+// (P: (x, y, z) -> point; default: the 3D placement already applied, see buildMask3). Cached per part.
+function meshBodies(t, P) {
+  if (!t.bodies) {
+    const key = i => `${Math.round(t[i] * 1e4)},${Math.round(t[i + 1] * 1e4)},${Math.round(t[i + 2] * 1e4)}`;
+    const ids = new Map(), par = [], find = a => { while (par[a] !== a) a = par[a] = par[par[a]]; return a; };
+    const vid = new Int32Array(t.length / 3);
+    for (let i = 0; i < t.length; i += 3) { const k = key(i); if (!ids.has(k)) { ids.set(k, par.length); par.push(par.length); } vid[i / 3] = ids.get(k); }
+    for (let j = 0; j < vid.length; j += 3) { const a = find(vid[j]); par[find(vid[j + 1])] = a; par[find(vid[j + 2])] = a; }
+    t.bodies = Int32Array.from({ length: vid.length / 3 }, (_, j) => find(vid[j * 3]));
+  }
+  const B = new Map();
+  for (let j = 0; j < t.bodies.length; j++) {
+    let b = B.get(t.bodies[j]); if (!b) B.set(t.bodies[j], b = { lo: [1e30, 1e30, 1e30], hi: [-1e30, -1e30, -1e30] });
+    for (let k = 0; k < 9; k += 3) {
+      const q = P(t[j * 9 + k], t[j * 9 + k + 1], t[j * 9 + k + 2], j * 9 + k);
+      for (let d = 0; d < q.length; d++) { b.lo[d] = Math.min(b.lo[d], q[d]); b.hi[d] = Math.max(b.hi[d], q[d]); }
+    }
+  }
+  return [...B.values()];
+}
+
+// ---------- 3D: place the STL in the 3D tunnel and turn it into cells ----------
+// part centre along the 3D tunnel (fraction of its length). 0.3 left the sphere 2.5 D behind the fixed inlet (+2% Cd).
+// Known 3D limit: stair-step (voxel) walls read Cd high, +7% at Re 20 and +13% at Re 100 on the check sphere; curved-wall
+// bounce-back is the fix. Not walls or resolution: D 16-30 cells and width ratio 0.14-0.31 all gave Cd 1.22-1.25.
+const X3C = 0.35;
+const MAP3 = { right: (x, y, z) => [-z, y, x], front: (x, y, z) => [x, y, z], top: (x, y, z) => [x, -z, y] };   // -> [flow, up, depth]
+function sphereTris(r, nu = 48, nv = 24) {   // closed UV sphere, for the 3D accuracy check
+  const P = (i, j) => { const th = Math.PI * j / nv, ph = 2 * Math.PI * i / nu; return [r * Math.sin(th) * Math.cos(ph), r * Math.cos(th), r * Math.sin(th) * Math.sin(ph)]; }, t = [];
+  for (let i = 0; i < nu; i++) for (let j = 0; j < nv; j++) { const a = P(i, j), b = P(i + 1, j), c = P(i + 1, j + 1), d = P(i, j + 1); t.push(...a, ...b, ...c, ...a, ...c, ...d); }
+  return new Float32Array(t);
+}
+function buildMask3() {
+  const [nx, ny, nz] = GRIDS3[$('grid').value] || GRIDS3.normal;
+  if (NX !== nx || NY !== ny || NZ !== nz) { NX = nx; NY = ny; NZ = nz; N = nx * ny * nz; Sim3D.alloc(nx, ny, nz); }
+  solid = new Uint8Array(N); area3 = plan3 = 1; vol3 = 0; frontH = chord = 1; partY0 = partY1 = -1;
+  if (!src?.tris) { Sim3D.setQ(new Int32Array(N).fill(-1), new Float32Array(0)); Sim3D.setMesh(new Float32Array(0)); com3 = null; wheels = []; Sim3D.setWheels(wheels); return; }
+  const M = MAP3[planeOf()] || MAP3.front, t = src.tris, fl = $('flip').checked ? -1 : 1, th = V.aoa * Math.PI / 180;
+  const v = new Float32Array(t.length); let lo = [1e30, 1e30, 1e30], hi = [-1e30, -1e30, -1e30];
+  for (let i = 0; i < t.length; i += 3) { const q = M(t[i], t[i + 1], t[i + 2]); q[0] *= fl; for (let k = 0; k < 3; k++) { v[i + k] = q[k]; lo[k] = Math.min(lo[k], q[k]); hi[k] = Math.max(hi[k], q[k]); } }
+  const c = lo.map((l, k) => (l + hi[k]) / 2), L2 = Math.max(hi[0] - lo[0], hi[1] - lo[1]) || 1e-9;   // same size basis as 2D
+  // pitch by the Angle (nose up = clockwise seen from the side), then measure again
+  lo = [1e30, 1e30, 1e30]; hi = [-1e30, -1e30, -1e30];
+  for (let i = 0; i < v.length; i += 3) {
+    const a = v[i] - c[0], b = v[i + 1] - c[1]; v[i] = a * Math.cos(th) + b * Math.sin(th); v[i + 1] = -a * Math.sin(th) + b * Math.cos(th); v[i + 2] -= c[2];
+    for (let k = 0; k < 3; k++) { lo[k] = Math.min(lo[k], v[i + k]); hi[k] = Math.max(hi[k], v[i + k]); }
+  }
+  const eh = hi[1] - lo[1] || 1e-9, ew = hi[2] - lo[2] || 1e-9, blk = Math.min(0.4, Math.max(0.02, num('blk') / 100));
+  // cells per model unit: tunnel-length rule, at most 45% of height / width, and frontal box at most "Max blockage" of the cross-section
+  const s = Math.min(nx / num('tl') / L2, 0.45 * ny / eh, 0.45 * nz / ew, Math.sqrt(blk * ny * nz / (eh * ew)));
+  Lc = s * L2;
+  const oy = pos === 'floor' ? -lo[1] * s + 1e-3 : pos === 'roof' ? ny - hi[1] * s - 1e-3 : ny / 2 - (lo[1] + hi[1]) / 2 * s;
+  for (let i = 0; i < v.length; i += 3) { v[i] = v[i] * s + nx * X3C; v[i + 1] = v[i + 1] * s + oy; v[i + 2] = v[i + 2] * s + nz / 2; }
+  solid = voxelize3(v, nx, ny, nz);
+  const I = (x, y, z) => x + nx * (y + ny * z);
+  // centre of mass of the part itself (before the floor/roof fill), for the 3D view's orbit
+  { let sx = 0, sy = 0, sz = 0, n = 0; for (let z = 0; z < nz; z++) for (let y = 0; y < ny; y++) for (let x = 0; x < nx; x++) if (solid[I(x, y, z)]) { sx += x; sy += y; sz += z; n++; }
+    com3 = n ? [sx / n + .5, sy / n + .5, sz / n + .5] : [nx / 2, ny / 2, nz / 2]; }
+  mesh3 = v;
+  // grip: close the voxel gap where the part touches that wall (<= 2 cells), so no air leaks under a contact patch;
+  // larger gaps stay open (filling them blocked the air under a car body and added to its frontal area)
+  if (pos !== 'mid') for (let z = 0; z < nz; z++) for (let x = 0; x < nx; x++) {
+    if (pos === 'floor') { let y = 0; while (y < ny && !solid[I(x, y, z)]) y++; if (y < ny && y <= 2) for (let k = 0; k < y; k++) solid[I(x, k, z)] = 1; }
+    else { let y = ny - 1; while (y >= 0 && !solid[I(x, y, z)]) y--; if (y >= 0 && ny - 1 - y <= 2) for (let k = ny - 1; k > y; k--) solid[I(x, k, z)] = 1; }
+  }
+  for (let z = 0; z < nz; z++) for (let y = 0; y < ny; y++) solid[I(0, y, z)] = solid[I(1, y, z)] = 0;   // keep inlet open
+  // sealed air pockets -> 2 (still air), as in 2D. Flood from the inlet face through the 18 lattice neighbours.
+  // typed-array stack + flat neighbour offsets: the array-of-arrays version took 1.5 s on the Normal grid
+  const seen = new Uint8Array(N), st = new Int32Array(N), NB = [];
+  for (let dz = -1; dz <= 1; dz++) for (let dy = -1; dy <= 1; dy++) for (let dx = -1; dx <= 1; dx++) if ((dx || dy || dz) && Math.abs(dx) + Math.abs(dy) + Math.abs(dz) < 3) NB.push(dx, dy, dz, dx + nx * (dy + ny * dz));
+  let sp = 0;
+  for (let z = 0; z < nz; z++) for (let y = 0; y < ny; y++) { const k = I(0, y, z); seen[k] = 1; st[sp++] = k; }
+  while (sp) {
+    const k = st[--sp], x = k % nx, y = ((k / nx) | 0) % ny, z = (k / (nx * ny)) | 0;
+    for (let j = 0; j < NB.length; j += 4) {
+      const X = x + NB[j], Y = y + NB[j + 1], Z = z + NB[j + 2]; if (X < 0 || X >= nx || Y < 0 || Y >= ny || Z < 0 || Z >= nz) continue;
+      const q = k + NB[j + 3]; if (!seen[q] && !solid[q]) { seen[q] = 1; st[sp++] = q; }
+    }
+  }
+  const fa = new Uint8Array(ny * nz), pa = new Uint8Array(nx * nz), rows = new Uint8Array(ny), cols = new Uint8Array(nx);
+  for (let z = 0; z < nz; z++) for (let y = 0; y < ny; y++) for (let x = 0; x < nx; x++) {
+    const k = I(x, y, z); if (!seen[k] && !solid[k]) solid[k] = 2;
+    if (solid[k] === 1) { vol3++; fa[y + ny * z] = 1; pa[x + nx * z] = 1; rows[y] = 1; cols[x] = 1; }
+  }
+  area3 = Math.max(1, fa.reduce((a, b) => a + b, 0)); plan3 = Math.max(1, pa.reduce((a, b) => a + b, 0));
+  frontH = Math.max(1, rows.reduce((a, b) => a + b, 0)); chord = Math.max(1, cols.reduce((a, b) => a + b, 0));
+  partY0 = rows.indexOf(1); partY1 = rows.lastIndexOf(1);
+  const zs = new Uint8Array(nz); for (let z = 0; z < nz; z++) for (let x = 0; x < nx; x++) if (pa[x + nx * z]) { zs[z] = 1; break; }
+  partZ0 = zs.indexOf(1); partZ1 = zs.lastIndexOf(1); partX0 = cols.indexOf(1); partX1 = cols.lastIndexOf(1);
+  mref = [partX0 + .25 * lenX(), (partY0 + partY1 + 1) / 2]; Sim3D.setRef(...mref);
+  // wheels: separate bodies of the STL that are round seen from the side (axle along z) and touch the floor
+  wheels = [];
+  if (wheelsOn()) for (const b of meshBodies(src.tris, (x, y, z, i) => [v[i], v[i + 1], v[i + 2]])) {
+    const w = b.hi[0] - b.lo[0], h = b.hi[1] - b.lo[1], r = (w + h) / 4;
+    if (Math.abs(w - h) > .15 * Math.max(w, h) || r < 2 || b.lo[1] > 2) continue;
+    addWheel({ x: (b.lo[0] + b.hi[0]) / 2, y: (b.lo[1] + b.hi[1]) / 2, r, w: ULAT / r, z0: b.lo[2] - 1, z1: b.hi[2] + 1 });
+  }
+  Sim3D.setWheels(wheels);
+  const q = wallQ3(v, solid, nx, ny, nz); Sim3D.setQ(q.qidx, q.qbuf);
+  const m = new Float32Array(v.length * 2);   // mesh for the 3D view: position + face normal per vertex
+  for (let t = 0; t < v.length; t += 9) {
+    const ax = v[t + 3] - v[t], ay = v[t + 4] - v[t + 1], az = v[t + 5] - v[t + 2], bx = v[t + 6] - v[t], by = v[t + 7] - v[t + 1], bz = v[t + 8] - v[t + 2];
+    const n = [ay * bz - az * by, az * bx - ax * bz, ax * by - ay * bx];
+    for (let k = 0; k < 3; k++) m.set([v[t + 3 * k], v[t + 3 * k + 1], v[t + 3 * k + 2], ...n], (t / 3 + k) * 6);
+  }
+  Sim3D.setMesh(m);
+}
+let partZ0 = -1, partZ1 = -1, partX0 = -1, partX1 = -1, com3 = null, mesh3 = null;
+// Curved walls: for every air cell next to the part, where along each link to a solid cell the STL surface really is
+// (q = 0-1 of the link). Triangles are binned by cell, then each link is tested against the bins it passes through.
+const E3 = [[0, 0, 0], [1, 0, 0], [-1, 0, 0], [0, 1, 0], [0, -1, 0], [0, 0, 1], [0, 0, -1], [1, 1, 0], [-1, -1, 0], [1, -1, 0], [-1, 1, 0],
+  [1, 0, 1], [-1, 0, -1], [1, 0, -1], [-1, 0, 1], [0, 1, 1], [0, -1, -1], [0, 1, -1], [0, -1, 1]];   // same order as sim3d.js
+function wallQ3(v, solid, nx, ny, nz) {
+  const I = (x, y, z) => x + nx * (y + ny * z), bins = new Map(), cl = (a, n) => Math.max(0, Math.min(n - 1, Math.floor(a)));
+  for (let t = 0; t < v.length; t += 9) {
+    const x0 = cl(Math.min(v[t], v[t + 3], v[t + 6]), nx), x1 = cl(Math.max(v[t], v[t + 3], v[t + 6]), nx);
+    const y0 = cl(Math.min(v[t + 1], v[t + 4], v[t + 7]), ny), y1 = cl(Math.max(v[t + 1], v[t + 4], v[t + 7]), ny);
+    const z0 = cl(Math.min(v[t + 2], v[t + 5], v[t + 8]), nz), z1 = cl(Math.max(v[t + 2], v[t + 5], v[t + 8]), nz);
+    for (let z = z0; z <= z1; z++) for (let y = y0; y <= y1; y++) for (let x = x0; x <= x1; x++) { const k = I(x, y, z); (bins.get(k) || bins.set(k, []).get(k)).push(t); }
+  }
+  const hit = (P, D, t) => {   // segment P + s D, s in [0, 1] vs triangle t (Moller-Trumbore); returns s or Infinity
+    const e1 = [v[t + 3] - v[t], v[t + 4] - v[t + 1], v[t + 5] - v[t + 2]], e2 = [v[t + 6] - v[t], v[t + 7] - v[t + 1], v[t + 8] - v[t + 2]];
+    const h = [D[1] * e2[2] - D[2] * e2[1], D[2] * e2[0] - D[0] * e2[2], D[0] * e2[1] - D[1] * e2[0]], a = e1[0] * h[0] + e1[1] * h[1] + e1[2] * h[2];
+    if (Math.abs(a) < 1e-12) return Infinity;
+    const f = 1 / a, s = [P[0] - v[t], P[1] - v[t + 1], P[2] - v[t + 2]], u = f * (s[0] * h[0] + s[1] * h[1] + s[2] * h[2]); if (u < 0 || u > 1) return Infinity;
+    const qv = [s[1] * e1[2] - s[2] * e1[1], s[2] * e1[0] - s[0] * e1[2], s[0] * e1[1] - s[1] * e1[0]], w = f * (D[0] * qv[0] + D[1] * qv[1] + D[2] * qv[2]);
+    if (w < 0 || u + w > 1) return Infinity;
+    const r = f * (e2[0] * qv[0] + e2[1] * qv[1] + e2[2] * qv[2]); return r >= 0 && r <= 1 ? r : Infinity;
+  };
+  const qidx = new Int32Array(nx * ny * nz).fill(-1), rows = [];
+  for (let z = 0; z < nz; z++) for (let y = 0; y < ny; y++) for (let x = 0; x < nx; x++) {
+    const c = I(x, y, z); if (solid[c] === 1) continue;
+    let row = null;
+    for (let i = 1; i < 19; i++) {
+      const X = x - E3[i][0], Y = y - E3[i][1], Z = z - E3[i][2];
+      if (X < 0 || X >= nx || Y < 0 || Y >= ny || Z < 0 || Z >= nz || solid[I(X, Y, Z)] !== 1) continue;
+      if (!row) { row = new Float32Array(19).fill(.5); qidx[c] = rows.length; rows.push(row); }
+      const P = [x + .5, y + .5, z + .5], D = [-E3[i][0], -E3[i][1], -E3[i][2]]; let best = Infinity;
+      for (const k of new Set([c, I(X, Y, Z), I(X, y, z), I(x, Y, z), I(x, y, Z), I(X, Y, z), I(X, y, Z), I(x, Y, Z)]))
+        for (const t of bins.get(k) || []) best = Math.min(best, hit(P, D, t));
+      if (best < Infinity) row[i] = best;   // no surface found (e.g. the floor fill under a part): stays 0.5, plain bounce-back
+    }
+  }
+  const qbuf = new Float32Array(rows.length * 19); rows.forEach((r, j) => qbuf.set(r, j * 19));
+  return { qidx, qbuf };
+}
+// smoke rake for 3D (y is up here): band as in 2D, depth = the centre plane, or 5 rows across the part's width
+function rake3() {
+  let [y0, h] = rakeBand(); if (band !== 'part') y0 = NY - y0 - h;   // 2D bands count rows from the top
+  const nzl = +segVal('rakeSeg'), w = partZ0 >= 0 ? partZ1 - partZ0 + 1 : NZ / 3;
+  return { y0, h, nl: Math.min(60, Math.max(1, Math.round(V.lines))), z0: nzl > 1 ? (partZ0 >= 0 ? partZ0 : NZ / 3) : NZ / 2 - .5, zw: nzl > 1 ? w : 1, nzl, smoke: $('smoke').checked,
+    dots: Math.min(64, Math.round(V.dots)) * 1024, pulse: $('pulse').checked };
+}
+function reset3() {
+  $('msg').textContent = ''; buildMask3();
+  if (src && !src.tris) $('msg').textContent = '3D needs a 3D part: an STL or SolidWorks file (DXF and the 2D samples are flat).';
+  Sim3D.reset(solid, ULAT); FxA = FyA = MzA = 0; it = 0; tAir = 0; clearHistory(); wheelMsg();
+}
+const LUT3 = () => { const a = new Float32Array(512 * 4); [lut(STOPS.seq), lut(STOPS.div)].forEach((t, r) => { for (let i = 0; i < 256; i++) { for (let k = 0; k < 3; k++) a[(r * 256 + i) * 4 + k] = t[i * 3 + k] / 255; a[(r * 256 + i) * 4 + 3] = 1; } }); return a; };
+let sliceAxis = 3, ms3 = Infinity, spf3 = 4, drawMs = 0;   // sliceAxis 3 = the orbit 3D view
+const CAM0 = { yaw: Math.PI - 0.75, pitch: 0.55, zoom: 1 }, cam3 = { ...CAM0 };
+// draws the 3D view (render size follows the panel, max 1280 px wide) or a slice; resolves once the GPU has drawn it
+function render3() {
+  if (sliceAxis === 3) { $('ov3').style.display = 'none';
+    const el = $('c3').parentElement, w = Math.min(1280, Math.max(320, Math.round(el.clientWidth * .8))), h = Math.max(180, Math.round(w * el.clientHeight / Math.max(1, el.clientWidth)));
+    // look at the part, framed about 2.5 part lengths wide (falls back to the tunnel centre with no part)
+    const has = partX0 >= 0, target = com3 || [NX / 2, NY * .35, NZ / 2];   // orbit around the part's centre of mass
+    const half = has ? Math.max(chord * .65, frontH * 1.6, NY * .2) : NX * .32;
+    return Sim3D.draw({ U: ULAT, view: ['speed', 'pressure', 'vorticity'].indexOf(view), iso: { ...cam3, w, h, cp: view === 'pressure', lines: $('slines').checked, target, half } });
+  }
+  const k = Math.round(num('slicePos') / 100 * ([NZ, NY, NX][sliceAxis] - 1));
+  drawOv3(k);
+  return Sim3D.draw({ U: ULAT, view: ['speed', 'pressure', 'vorticity'].indexOf(view), axis: sliceAxis, k });
+}
+// Vector outline of the part on a 3D slice: the STL cut by the slice plane, joined into loops (as the 2D Section),
+// drawn like the 2D overlay (edge ring + body) at OV_R x the slice so it is smooth, not grid steps.
+function drawOv3(k) {
+  const o = $('ov3'), c = o.getContext('2d'), a = sliceAxis, [pw, ph] = a === 0 ? [NX, NY] : a === 1 ? [NX, NZ] : [NZ, NY];
+  o.style.display = a === 3 ? 'none' : '';
+  if (a === 3) return;
+  if (o.width !== pw * OV_R || o.height !== ph * OV_R) { o.width = pw * OV_R; o.height = ph * OV_R; }
+  c.setTransform(1, 0, 0, 1, 0, 0); c.clearRect(0, 0, o.width, o.height);
+  const v = mesh3; if (!v) return;
+  const ax = [2, 1, 0][a], d = k + .5 + 1e-4, segs = [];   // plane: side z = k + .5, top y = k + .5, front x = k + .5
+  const to2 = q => a === 0 ? [q[0], NY - q[1]] : a === 1 ? [q[0], q[2]] : [NZ - q[2], NY - q[1]];   // cell coords -> slice canvas
+  for (let t = 0; t < v.length; t += 9) {
+    const pts = [];
+    for (const [i, j] of [[0, 3], [3, 6], [6, 0]]) {
+      const si = v[t + i + ax] - d, sj = v[t + j + ax] - d; if ((si < 0) === (sj < 0)) continue;
+      const f = si / (si - sj); pts.push(...to2([0, 1, 2].map(m => v[t + i + m] + f * (v[t + j + m] - v[t + i + m]))));
+    }
+    if (pts.length === 4) segs.push(pts);
+  }
+  if (!segs.length) return;
+  const loops = chain(segs);
+  const paint = (col, lw) => {
+    c.setTransform(OV_R, 0, 0, OV_R, 0, 0); c.fillStyle = c.strokeStyle = col; c.lineWidth = lw; c.lineJoin = 'round';
+    c.beginPath(); for (const p of loops) { c.moveTo(p[0], p[1]); for (let j = 2; j < p.length; j += 2) c.lineTo(p[j], p[j + 1]); c.closePath(); }
+    c.fill('evenodd'); c.stroke();
+  };
+  paint('#aeb8c6', 2.6); paint('#343840', .2);
+}
+async function adv3(n) {   // n 3D steps; same force bookkeeping as advance()
+  const r = await Sim3D.step(n, { U: ULAT, tau0: 0.5 + 3 * nuLat(), K: 18 * Math.SQRT2 * CS3 * CS3 });
+  if (!r) return false;   // busy or reset meanwhile: nothing ran, callers must not count it
+  const a = 1 - (1 - (it < 200 ? 0.05 : 0.002)) ** n; it += n; tAir += n * stepSec();
+  FxA += a * (r.fx - FxA); FyA += a * (r.fy - FyA); MzA += a * (r.m - MzA); record(tAir, r.fx, r.fy, r.m);
+  return true;
+}
+// load cap as in 2D, but the 3D view's drawing is timed too: the solver only gets what drawing leaves of LOAD x the tick
+async function frame3() {
+  const t0 = performance.now(), live = mode === 'sim' && !paused && !rec;
+  Sim3D.setRake(rake3());
+  if (live && Sim3D.err) throw new Error(Sim3D.err);   // device lost or grid too big
+  let ran = false;
+  if (live) {
+    ran = await adv3(spf3);
+    if (!isFinite(FxA)) { const t = $('hT').textContent; reset(); paused = true; $('pause').textContent = 'Run';
+      $('msg').textContent = `Diverged at t = ${t}. Lower Wind or use a coarser part placement, then Run.`; }
+    stats();
+    if (ran) ms3 = Math.min(ms3, (performance.now() - t0) / spf3);   // best per-step time, as in 2D (avoids the down-clock spiral)
+  }
+  if (!document.hidden) { const t1 = performance.now(); await render3(); drawMs += .2 * (performance.now() - t1 - drawMs); drawGraph(); }
+  if (ran) spf3 = Math.max(1, Math.min(512, Math.round((LOAD * TICK_MS - drawMs) / ms3)));
+}
+// orbit the 3D view: drag rotates, wheel zooms, double-click resets
+{
+  const c = $('c3'); let drag = null;
+  // one turn direction over the whole canvas (a top/bottom flip felt reversed in one half)
+  c.onpointerdown = e => {
+    if (sliceAxis !== 3) return;
+    drag = { x: e.clientX, y: e.clientY, yaw: cam3.yaw, pitch: cam3.pitch }; c.setPointerCapture(e.pointerId);
+  };
+  c.onpointermove = e => { if (!drag) return; cam3.yaw = drag.yaw + (e.clientX - drag.x) * .0035; cam3.pitch = Math.max(-1.55, Math.min(1.55, drag.pitch + (e.clientY - drag.y) * .0035)); if (paused || mode !== 'sim') render3(); };
+  c.onpointerup = c.onpointercancel = () => { drag = null; };
+  c.onwheel = e => { if (sliceAxis !== 3) return; e.preventDefault(); cam3.zoom = Math.max(.4, Math.min(6, cam3.zoom * Math.exp(-e.deltaY * .0005))); };
+  c.ondblclick = () => Object.assign(cam3, CAM0);
+}
+// SolidWorks standard-view keys for the 3D view: Ctrl+1 Front, 2 Back, 3 Left, 4 Right, 5 Top, 6 Bottom, 7 Isometric.
+// Views are in the part's own SolidWorks axes (Y up), carried into the tunnel by the chosen view plane and Flip.
+const SW_VIEWS = { 1: [[0, 0, 1], [0, 1, 0]], 2: [[0, 0, -1], [0, 1, 0]], 3: [[-1, 0, 0], [0, 1, 0]], 4: [[1, 0, 0], [0, 1, 0]],
+  5: [[0, 1, 0], [0, 0, -1]], 6: [[0, -1, 0], [0, 0, 1]], 7: [[1, 1, 1], [0, 1, 0]] };   // [eye direction, screen up]
+function swView(n) {
+  const M = MAP3[planeOf()] || MAP3.front, fl = $('flip').checked ? -1 : 1;
+  const T = d => { const q = M(...d); q[0] *= fl; const l = Math.hypot(...q) || 1; return q.map(x => x / l); };   // model -> tunnel direction
+  const [e, up] = SW_VIEWS[n].map(T);
+  // camera of sim3d.js: f = -(cp sy, sp, cp cy); pick the yaw/pitch whose screen-up best matches `up` (matters for Top/Bottom)
+  const pitch = Math.max(-1.55, Math.min(1.55, Math.asin(Math.max(-1, Math.min(1, e[1])))));
+  let best = -2, yaw = Math.atan2(e[0], e[2]);
+  if (Math.abs(e[1]) > .99) for (let k = 0; k < 360; k++) {
+    const y = k * Math.PI / 180, cp = Math.cos(pitch), sp = Math.sin(pitch), f = [-cp * Math.sin(y), -sp, -cp * Math.cos(y)];
+    const rl = Math.hypot(f[2], f[0]) || 1, r = [f[2] / rl, 0, -f[0] / rl], u = [f[1] * r[2] - f[2] * r[1], f[2] * r[0] - f[0] * r[2], f[0] * r[1] - f[1] * r[0]];
+    const d = u[0] * up[0] + u[1] * up[1] + u[2] * up[2]; if (d > best) { best = d; yaw = y; }
+  }
+  Object.assign(cam3, { yaw, pitch, zoom: 1 });
+  if (sliceAxis !== 3) $('sliceSeg').querySelector('[data-v="3"]').click();
+  if (paused || mode !== 'sim') render3();
+}
+addEventListener('keydown', e => {
+  if (!e.ctrlKey || e.altKey || e.metaKey || DIM !== 3 || !SW_VIEWS[e.key] || /INPUT|SELECT|TEXTAREA/.test(document.activeElement?.tagName)) return;
+  e.preventDefault(); swView(+e.key);
+});
+async function calibrate3() { for (let k = 0; k < 4; k++) { const a = performance.now(); if (await adv3(16)) ms3 = Math.min(ms3, (performance.now() - a) / 16); } spf3 = Math.max(1, Math.round(LOAD * TICK_MS / ms3)); }
+
+// ---------- GPU solver (WebGL2) ----------
+// 9 populations live in 3 RGBA32F textures (f0-3, f4-7, f8), ping-ponged each step. Texture row = grid row.
+const gl = cv.getContext('webgl2', { antialias: false, preserveDrawingBuffer: true });
+if (!gl || !gl.getExtension('EXT_color_buffer_float')) {
+  document.body.innerHTML = '<p style="padding:40px;color:#ffb27a">Aero 3D needs WebGL2 with float textures. Open it in Chrome or Edge and update the graphics driver.</p>';
+  throw new Error('WebGL2 float render targets not available');
+}
+const GLH = `#version 300 es
+precision highp float; precision highp int; precision highp sampler2D;
+uniform sampler2D T0, T1, T2, S;
+const ivec2 E[9] = ivec2[9](ivec2(0,0), ivec2(1,0), ivec2(0,1), ivec2(-1,0), ivec2(0,-1), ivec2(1,1), ivec2(-1,1), ivec2(-1,-1), ivec2(1,-1));
+const float W[9] = float[9](4./9., 1./9., 1./9., 1./9., 1./9., 1./36., 1./36., 1./36., 1./36.);
+float fget(ivec2 p, int i) { return i < 4 ? texelFetch(T0, p, 0)[i] : i < 8 ? texelFetch(T1, p, 0)[i - 4] : texelFetch(T2, p, 0).x; }
+// mask bytes read as n/255: 0 air, 1 solid, 2 sealed hole (air at rest)
+bool solidAt(ivec2 p) { float m = texelFetch(S, p, 0).r * 255.; return m > .5 && m < 1.5; }
+bool pocketAt(ivec2 p) { return texelFetch(S, p, 0).r * 255. > 1.5; }
+float feq(int i, float r, vec2 u) { float eu = dot(vec2(E[i]), u); return W[i] * r * (1. + 3. * eu + 4.5 * eu * eu - 1.5 * dot(u, u)); }
+vec3 mac(ivec2 p) {   // (density, velocity)
+  if (solidAt(p)) return vec3(1, 0, 0);
+  float r = 0.; vec2 m = vec2(0);
+  for (int i = 0; i < 9; i++) { float v = fget(p, i); r += v; m += vec2(E[i]) * v; }
+  return vec3(r, m / r);
+}
+`;
+const OUT4 = 'layout(location=0) out vec4 o0; layout(location=1) out vec4 o1; layout(location=2) out vec4 o2; layout(location=3) out vec4 o3;\n';
+const FS = {
+  init: GLH + OUT4 + `uniform float U;
+// 1% cross-wind at the start breaks the perfect top/bottom symmetry, so vortex shedding begins within a few cycles
+void main() { ivec2 p = ivec2(gl_FragCoord.xy); vec2 u = solidAt(p) || pocketAt(p) ? vec2(0) : vec2(U, .01 * U); float f[9];
+  for (int i = 0; i < 9; i++) f[i] = feq(i, 1., u);
+  o0 = vec4(f[0], f[1], f[2], f[3]); o1 = vec4(f[4], f[5], f[6], f[7]); o2 = vec4(f[8], 0, 0, 0); o3 = vec4(0); }`,
+  // pull-stream + bounce-back + collide in one pass; o3 = this cell's momentum-exchange force on the part
+  step: GLH + OUT4 + `uniform float U, tau0, K, Cx, Cy, NW; uniform vec4 WH[8]; uniform sampler2D Q0, Q1;
+const int OPP[9] = int[9](0, 3, 4, 1, 2, 7, 8, 5, 6);
+float qget(ivec2 p, int i) { return i < 5 ? texelFetch(Q0, p, 0)[i - 1] : texelFetch(Q1, p, 0)[i - 5]; }   // wallQ2
+// spinning wheels: wall speed of a solid cell inside wheel k (centre xy, radius z, spin w = road speed / radius); grid y is down
+vec2 uw(ivec2 q) {
+  for (int k = 0; k < 8; k++) { if (float(k) >= NW) break; vec2 d = vec2(q) + .5 - WH[k].xy; if (dot(d, d) < (WH[k].z + 1.) * (WH[k].z + 1.)) return WH[k].w * vec2(d.y, -d.x); }
+  return vec2(0);
+}
+void main() {
+  ivec2 p = ivec2(gl_FragCoord.xy), sz = textureSize(S, 0);
+  o0 = vec4(0); o1 = vec4(0); o2 = vec4(0); o3 = vec4(0);
+  if (solidAt(p)) return;
+  float f[9], fe[9]; vec2 F = vec2(0);
+  for (int i = 0; i < 9; i++) {
+    ivec2 q = p - E[i];
+    // inlet + floor/roof: free-stream equilibrium (acts like a rolling road; it also damps noise, bounce-back walls did not)
+    if (q.x < 0 || q.y < 0 || q.y >= sz.y) f[i] = feq(i, 1., vec2(U, 0));
+    else if (q.x >= sz.x) f[i] = fget(ivec2(sz.x - 1, q.y), i);                     // zero-gradient outlet (copying own cell made waves)
+    // bounce-back; force uses gauge pressure (minus the rest value W) so a part sitting on the floor isn't pushed down by ambient pressure
+    // a moving wall (spinning wheel) adds 6 w (e . u_wall)
+    else if (solidAt(q)) {
+      // curved wall (Bouzidi, as in 3D): the outline sits qq of the way to the solid cell; a moving wall (spinning wheel) adds mv
+      float v = fget(p, OPP[i]), mv = 6. * W[i] * dot(vec2(E[i]), uw(q)), qq = qget(p, i), fb = v + mv;
+      if (qq > 0.) {
+        ivec2 p2 = p + E[i];
+        if (qq >= .5) fb = v / (2. * qq) + (1. - 1. / (2. * qq)) * fget(p, i) + mv / (2. * qq);
+        else if (p2.x >= 0 && p2.y >= 0 && p2.x < sz.x && p2.y < sz.y && !solidAt(p2)) fb = 2. * qq * v + (1. - 2. * qq) * fget(p2, OPP[i]) + mv;
+      }
+      f[i] = fb; F -= vec2(E[i]) * ((v - W[i]) + (fb - W[i]));
+    }
+    else f[i] = fget(q, i);
+  }
+  float r = 0.; vec2 m = vec2(0);
+  for (int i = 0; i < 9; i++) { r += f[i]; m += vec2(E[i]) * f[i]; }
+  vec2 u = m / r; float pxx = 0., pyy = 0., pxy = 0.;
+  for (int i = 0; i < 9; i++) { fe[i] = feq(i, r, u); float d = f[i] - fe[i]; vec2 e = vec2(E[i]); pxx += e.x * e.x * d; pyy += e.y * e.y * d; pxy += e.x * e.y * d; }
+  // Smagorinsky: extra eddy viscosity where shear is high, so real-air Reynolds numbers stay stable
+  float om = 2. / (tau0 + sqrt(tau0 * tau0 + K * sqrt(pxx * pxx + pyy * pyy + 2. * pxy * pxy) / r));
+  // regularized collision: rebuild the non-equilibrium part from the stress only (drops the ghost modes that blow up)
+  for (int i = 0; i < 9; i++) { vec2 e = vec2(E[i]); f[i] = fe[i] + (1. - om) * W[i] * 4.5 * ((e.x * e.x - 1./3.) * pxx + (e.y * e.y - 1./3.) * pyy + 2. * e.x * e.y * pxy); }
+  o0 = vec4(f[0], f[1], f[2], f[3]); o1 = vec4(f[4], f[5], f[6], f[7]); o2 = vec4(f[8], 0, 0, 0);
+  o3 = vec4(F, (float(p.x) + .5 - Cx) * F.y - (float(p.y) + .5 - Cy) * F.x, 0);   // + moment about the moment point (grid y down)
+}`,
+  dye: GLH + `uniform sampler2D D; uniform float dt, Y0, H, Nl; out vec4 o;
+void main() {
+  ivec2 p = ivec2(gl_FragCoord.xy), sz = textureSize(S, 0);
+  if (p.x < 2) {   // smoke rake at the inlet: Nl lines evenly spread over rows Y0..Y0+H, soft edges so lines look smooth
+    float s = (float(p.y) + .5 - Y0) / H * Nl, d = s < 0. || s > Nl ? 1e9 : abs(fract(s) - .5) * H / Nl;
+    o = vec4(1. - smoothstep(.8, 2.2, d)); return;
+  }
+  if (solidAt(p)) { o = vec4(0); return; }
+  vec2 s = clamp(vec2(p) + .5 - mac(p).yz * dt, vec2(.5), vec2(sz) - .5);
+  o = vec4(texture(D, s / vec2(sz)).r);
+}`,
+  render: GLH + `uniform sampler2D D, L; uniform float U, view, smoke, lutRow; out vec4 o;
+void main() {
+  ivec2 sz = textureSize(S, 0), p = ivec2(int(gl_FragCoord.x), sz.y - 1 - int(gl_FragCoord.y));
+  if (solidAt(p)) { o = vec4(52., 56., 64., 255.) / 255.; return; }
+  vec3 m = mac(p); float t = .5;
+  if (view < .5) t = length(m.yz) / (1.6 * U);
+  else if (view < 1.5) t = .5 + ((m.x - 1.) / 3.) / (.5 * U * U) / 4.;                // Cp mapped to [-2, 2]
+  else if (p.x > 0 && p.x < sz.x - 1 && p.y > 0 && p.y < sz.y - 1)                   // vorticity; sign: screen y is down
+    t = .5 - ((mac(p + ivec2(1, 0)).z - mac(p - ivec2(1, 0)).z) - (mac(p + ivec2(0, 1)).y - mac(p - ivec2(0, 1)).y)) / (.1 * U);
+  vec3 c = texture(L, vec2(clamp(t, 0., 1.) * 255. / 256. + .5 / 256., lutRow)).rgb;
+  if (smoke > .5) c = mix(c, vec3(244., 246., 250.) / 255., clamp(texture(D, (vec2(p) + .5) / vec2(sz)).r, 0., 1.) * .8);
+  o = vec4(c, 1);
+}`,
+  reduce: `#version 300 es
+precision highp float; uniform highp sampler2D F; out vec4 o;
+void main() {   // sum the force of a 16 x 16 block
+  ivec2 b = ivec2(gl_FragCoord.xy) * 16, sz = textureSize(F, 0); vec3 s = vec3(0);
+  for (int j = 0; j < 16; j++) for (int i = 0; i < 16; i++) { ivec2 q = b + ivec2(i, j); if (q.x < sz.x && q.y < sz.y) s += texelFetch(F, q, 0).xyz; }
+  o = vec4(s, 0);
+}`,
+};
+function glProg(fs) {
+  const sh = (type, src) => { const s = gl.createShader(type); gl.shaderSource(s, src); gl.compileShader(s);
+    if (!gl.getShaderParameter(s, gl.COMPILE_STATUS)) throw new Error(gl.getShaderInfoLog(s)); return s; };
+  const p = gl.createProgram();
+  gl.attachShader(p, sh(gl.VERTEX_SHADER, '#version 300 es\nvoid main(){vec2 p=vec2((gl_VertexID<<1)&2,gl_VertexID&2);gl_Position=vec4(p*2.-1.,0,1);}'));
+  gl.attachShader(p, sh(gl.FRAGMENT_SHADER, fs)); gl.linkProgram(p);
+  if (!gl.getProgramParameter(p, gl.LINK_STATUS)) throw new Error(gl.getProgramInfoLog(p));
+  const loc = {}; return { p, u: n => n in loc ? loc[n] : (loc[n] = gl.getUniformLocation(p, n)) };
+}
+const P = Object.fromEntries(Object.entries(FS).map(([k, s]) => [k, glProg(s)]));
+function mkTex(ifmt, fmt, type, filter, w = NX, h = NY, data = null) {
+  const t = gl.createTexture(); gl.bindTexture(gl.TEXTURE_2D, t);
+  gl.texImage2D(gl.TEXTURE_2D, 0, ifmt, w, h, 0, fmt, type, data);
+  for (const [k, v] of [[gl.TEXTURE_MIN_FILTER, filter], [gl.TEXTURE_MAG_FILTER, filter], [gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE], [gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE]])
+    gl.texParameteri(gl.TEXTURE_2D, k, v);
+  return t;
+}
+function mkFB(texs) {
+  const fb = gl.createFramebuffer(); gl.bindFramebuffer(gl.FRAMEBUFFER, fb);
+  texs.forEach((t, i) => gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0 + i, gl.TEXTURE_2D, t, 0));
+  gl.drawBuffers(texs.map((_, i) => gl.COLOR_ATTACHMENT0 + i)); return fb;
+}
+function run(p, fb, w, h, tex, uni = {}) {   // one full-screen pass
+  gl.useProgram(p.p); gl.bindFramebuffer(gl.FRAMEBUFFER, fb); gl.viewport(0, 0, w, h);
+  Object.entries(tex).forEach(([n, t], i) => { gl.activeTexture(gl.TEXTURE0 + i); gl.bindTexture(gl.TEXTURE_2D, t); gl.uniform1i(p.u(n), i); });
+  for (const [n, v] of Object.entries(uni)) gl.uniform1f(p.u(n), v);
+  gl.drawArrays(gl.TRIANGLES, 0, 3);
+}
+const F32 = [gl.RGBA32F, gl.RGBA, gl.FLOAT, gl.NEAREST];
+let RX, RY, stT = [], forceT, stFB = [], dyeT = [], dyeFB = [], solidT, redT, redFB, redBuf, qT = [];
+let lutT, cur = 0, dcur = 0;   // lutT is made once the colour stops below are defined
+function allocGrid(name) {   // (re)build everything sized by the grid; the caller runs reset() afterwards
+  [NX, NY] = GRIDS[name] || GRIDS.normal; N = NX * NY; solid = new Uint8Array(N);
+  for (const t of [...stT.flat(), forceT, ...dyeT, solidT, redT, ...qT]) if (t) gl.deleteTexture(t);
+  for (const f of [...stFB, ...dyeFB, redFB]) if (f) gl.deleteFramebuffer(f);
+  cv.width = NX; cv.height = NY; ov.width = NX * OV_R; ov.height = NY * OV_R;
+  RX = Math.ceil(NX / 16); RY = Math.ceil(NY / 16);
+  stT = [0, 1].map(() => [0, 1, 2].map(() => mkTex(...F32))); forceT = mkTex(...F32);
+  stFB = stT.map(s => mkFB([...s, forceT]));
+  dyeT = [0, 1].map(() => mkTex(gl.RGBA16F, gl.RGBA, gl.HALF_FLOAT, gl.LINEAR)); dyeFB = dyeT.map(t => mkFB([t]));
+  solidT = mkTex(gl.R8, gl.RED, gl.UNSIGNED_BYTE, gl.NEAREST); qT = [mkTex(...F32), mkTex(...F32)];
+  redT = mkTex(...F32, RX, RY); redFB = mkFB([redT]); redBuf = new Float32Array(RX * RY * 4);
+  cur = dcur = 0; msPerStep = Infinity;   // a new grid size means a new cost per step: calibrate again at Start
+}
+gl.bindVertexArray(gl.createVertexArray());
+const fTex = () => ({ T0: stT[cur][0], T1: stT[cur][1], T2: stT[cur][2], S: solidT });
+
+function reset() {
+  if (DIM === 3) return reset3();
+  $('msg').textContent = '';
+  buildMask();
+  gl.pixelStorei(gl.UNPACK_ALIGNMENT, 1); gl.bindTexture(gl.TEXTURE_2D, solidT);
+  gl.texSubImage2D(gl.TEXTURE_2D, 0, 0, 0, NX, NY, gl.RED, gl.UNSIGNED_BYTE, solid);
+  if (q2[0].length !== N * 4) q2 = [new Float32Array(N * 4), new Float32Array(N * 4)];   // no part: plain walls
+  qT.forEach((t, j) => { gl.bindTexture(gl.TEXTURE_2D, t); gl.texSubImage2D(gl.TEXTURE_2D, 0, 0, 0, NX, NY, gl.RGBA, gl.FLOAT, q2[j]); });
+  run(P.init, stFB[cur], NX, NY, { S: solidT }, { U: ULAT });
+  const wa = new Float32Array(32); wheels.forEach((h, k) => wa.set([h.x, h.y, h.r, h.w], k * 4));
+  gl.useProgram(P.step.p); gl.uniform4fv(P.step.u('WH'), wa); wheelMsg();
+  gl.clearColor(0, 0, 0, 0); for (const fb of dyeFB) { gl.bindFramebuffer(gl.FRAMEBUFFER, fb); gl.clear(gl.COLOR_BUFFER_BIT); }
+  FxA = FyA = MzA = 0; it = 0; tAir = 0; clearHistory();
+}
+
+// run n solver steps (n a multiple of DYE_EVERY), then read the force on the part back once
+function advance(n) {
+  const tau0 = 0.5 + 3 * nuLat(), K = 18 * Math.SQRT2 * cs2() ** 2;
+  const smoke = $('smoke').checked, [Y0, H] = rakeBand();
+  for (let s = 1; s <= n; s++) {
+    const tex = fTex(); cur ^= 1;
+    run(P.step, stFB[cur], NX, NY, { ...tex, Q0: qT[0], Q1: qT[1] }, { U: ULAT, tau0, K, Cx: mref[0], Cy: mref[1], NW: wheels.length });
+    if (smoke && s % DYE_EVERY === 0) {   // smoke off = no smoke pass at all
+      run(P.dye, dyeFB[dcur ^ 1], NX, NY, { ...fTex(), D: dyeT[dcur] }, { dt: DYE_EVERY, Y0, H, Nl: Math.max(1, Math.round(V.lines)) }); dcur ^= 1;
+    }
+  }
+  run(P.reduce, redFB, RX, RY, { F: forceT });
+  gl.readPixels(0, 0, RX, RY, gl.RGBA, gl.FLOAT, redBuf);
+  let Fx = 0, Fy = 0, Mz = 0; for (let k = 0; k < redBuf.length; k += 4) { Fx += redBuf[k]; Fy += redBuf[k + 1]; Mz += redBuf[k + 2]; }
+  // force is sampled once per n steps: same smoothing as a per-step filter of 0.05 (start) / 0.002
+  const a = 1 - (1 - (it < 200 ? 0.05 : 0.002)) ** n; it += n; tAir += n * stepSec();
+  FxA += a * (Fx - FxA); FyA += a * (Fy - FyA); MzA += a * (Mz - MzA);
+  record(tAir, Fx, Fy, Mz);
+}
+
+// ---------- force history, time averages, blockage correction ----------
+// One raw sample per advance() call. Averages use only samples after avgFrom (the flow has crossed the tunnel twice),
+// so the start-up spike doesn't bias them. Size / Wind changes push avgFrom later.
+let H = { t: [], fx: [], fy: [], m: [] }, tAir = 0, avgFrom = 0;
+const stepSec = () => ULAT * (V.size / Lc) / V.speed;   // real seconds of air per solver step
+const flowThrough = () => NX * stepSec() / ULAT;         // real seconds for air to cross the tunnel
+function record(t, fx, fy, m) {
+  H.t.push(t); H.fx.push(fx); H.fy.push(fy); H.m.push(m);
+  if (H.t.length > 200000) for (const k in H) H[k] = H[k].filter((_, i) => i % 2 === 0);   // halve, keep the whole span
+}
+// default 2 tunnel crossings: the cylinder's vortex street needed ~2.5 to fully grow
+function clearHistory(settle = 2) { H = { t: [], fx: [], fy: [], m: [] }; avgFrom = tAir + settle * flowThrough(); }
+const refIsChord = () => $('ref').value === 'chord' || ($('ref').value === 'auto' && src?.kind === 'sample');
+// Coefficients from lattice forces. Reference length = frontal height or chord (cells). Blockage correction for a 2D
+// closed tunnel (Allen & Vincenti, as in Rae & Pope): C = C_raw / (1 + e)^2, e = solid (pi^2/12)(h/H)^2 + wake (h/4H) Cd_h.
+// 3D: reference = frontal area (or plan area with "Chord"), lift = +y (up). Blockage (Rae & Pope 3D):
+// e = solid 0.8 * volume / C^1.5 + wake (A / 4C) Cd_A, C = tunnel cross-section. Lp = reference in metres (2D) or m² (3D).
+// Cm: pitching moment about the moment point (1/4 of the part's length from its front, mid height), nose up positive,
+// over q x reference x length. 2D grid y is down (nose up = +M), 3D y is up (nose up = -M).
+const lenX = () => Math.max(1, partX1 - partX0 + 1);
+function coef(fx, fy, cdhMean, m = 0) {
+  const q = 0.5 * ULAT * ULAT, dx = V.size / Lc;
+  if (DIM === 3) {
+    const C = NY * NZ, A = refIsChord() ? plan3 : area3, r = area3 / C;
+    const e = 0.8 * vol3 / C ** 1.5 + r / 4 * cdhMean, k = 1 / (1 + e) ** 2;
+    return { cd: fx / (q * A) * k, cl: fy / (q * A) * k, cm: -m / (q * A * lenX()) * k, k, e, L: A, Lp: A * dx * dx };
+  }
+  const L = refIsChord() ? chord : frontH, r = frontH / NY;
+  const e = Math.PI ** 2 / 12 * r * r + r / 4 * cdhMean, k = 1 / (1 + e) ** 2;
+  return { cd: fx / (q * L) * k, cl: -fy / (q * L) * k, cm: m / (q * L * lenX()) * k, k, e, L, Lp: L * dx };
+}
+// centre of pressure: where the lift's line of action crosses the moment point's height, % of the length from the front
+const copPct = (fy, m, cl) => Math.abs(cl) > .05 ? 100 * (mref[0] + m / fy - partX0) / lenX() : NaN;
+const dragRef = () => DIM === 3 ? area3 : frontH;    // reference of the "raw" drag coefficient used by the wake-blockage term
+const forceUnit = () => DIM === 3 ? 'N' : 'N/m';
+const blkPct = () => DIM === 3 ? 100 * area3 / (NY * NZ) : 100 * frontH / NY;   // part's share of the tunnel cross-section
+function averages() {   // mean and spread of the corrected coefficients over the settled window, plus Strouhal number
+  let i0 = H.t.findIndex(t => t >= avgFrom); if (i0 < 0) return null;
+  const n = H.t.length - i0; if (n < 8) return null;
+  const mean = a => { let s = 0; for (let i = i0; i < a.length; i++) s += a[i]; return s / n; };
+  const sd = (a, m) => { let s = 0; for (let i = i0; i < a.length; i++) s += (a[i] - m) ** 2; return Math.sqrt(s / n); };
+  const fx = mean(H.fx), fy = mean(H.fy), mz = mean(H.m), cdh = fx / (0.5 * ULAT * ULAT * dragRef()), c = coef(fx, fy, cdh, mz);
+  const s = coef(sd(H.fx, fx), sd(H.fy, fy), cdh, sd(H.m, mz));
+  // Strouhal: upward crossings of the lift through its mean, St = f * frontal height / wind
+  let cross = [], prev = H.fy[i0] - fy;
+  for (let i = i0 + 1; i < H.t.length; i++) { const v = H.fy[i] - fy; if (prev > 0 && v <= 0) cross.push(H.t[i]); prev = v; }   // fy is down-positive
+  const f = cross.length >= 3 ? (cross.length - 1) / (cross.at(-1) - cross[0]) : NaN;
+  // St uses the blockage-corrected wind U (1 + e), like the coefficients
+  return { cd: c.cd, cl: c.cl, cm: c.cm, cdS: Math.abs(s.cd), clS: Math.abs(s.cl), cmS: Math.abs(s.cm), cop: copPct(fy, mz, c.cl), cdh, st: f * frontH * (V.size / Lc) / (V.speed * (1 + c.e)), e: c.e, n, span: H.t.at(-1) - avgFrom };
+}
+
+// ---------- render ----------
+const STOPS = { seq: ['#0c0d10', '#14233a', '#24507a', '#3f8fc0', '#7cc4ff', '#e6f4ff'],
+                div: ['#7cc4ff', '#24507a', '#0c0d10', '#7a4524', '#ffb27a'] };
+function lut(stops) {
+  const c = stops.map(h => [1, 3, 5].map(i => parseInt(h.substr(i, 2), 16))), t = new Uint8Array(768);
+  for (let i = 0; i < 256; i++) {
+    const x = i / 255 * (c.length - 1), j = Math.min(c.length - 2, x | 0), fr = x - j;
+    for (let ch = 0; ch < 3; ch++) t[i * 3 + ch] = c[j][ch] + (c[j + 1][ch] - c[j][ch]) * fr;
+  }
+  return t;
+}
+{ // colour maps as a 256 x 2 texture: row 0 sequential (speed), row 1 diverging (pressure, vorticity)
+  const a = new Uint8Array(256 * 2 * 4), rows = [lut(STOPS.seq), lut(STOPS.div)];
+  rows.forEach((t, r) => { for (let i = 0; i < 256; i++) { a.set(t.subarray(i * 3, i * 3 + 3), (r * 256 + i) * 4); a[(r * 256 + i) * 4 + 3] = 255; } });
+  lutT = mkTex(gl.RGBA8, gl.RGBA, gl.UNSIGNED_BYTE, gl.LINEAR, 256, 2, a);
+}
+function render() {
+  run(P.render, null, NX, NY, { ...fTex(), D: dyeT[dcur], L: lutT },
+    { U: ULAT, view: ['speed', 'pressure', 'vorticity'].indexOf(view), smoke: +(mode === 'sim' && $('smoke').checked), lutRow: view === 'speed' ? .25 : .75 });
+}
+function setLegend() {
+  $('bar').style.background = `linear-gradient(90deg,${STOPS[view === 'speed' ? 'seq' : 'div'].join(',')})`;
+  [$('lg0').textContent, $('lg1').textContent] = view === 'speed' ? ['0', `${fmt(1.6 * V.speed)} m/s`]
+    : view === 'pressure' ? ['Cp −2', '+2'] : ['clockwise', 'counter-cw'];
+}
+
+let last = performance.now(), fps = 0;
+const fmt = v => Math.abs(v) >= 1e4 ? v.toExponential(2) : +v.toPrecision(3) + '';
+// HUD: once settled, mean ± spread of the corrected coefficients; before that the live (smoothed) value, marked "settling".
+function stats() {
+  const dx = V.size / Lc, qP = 0.5 * num('dens') * V.speed * V.speed;
+  const Re = V.speed * V.size / num('nu'), ReGrid = ULAT * Lc / nuLat();
+  $('hRe').textContent = fmt(Re) + (ReGrid < Re * 0.99 ? ` (grid ${fmt(ReGrid)})` : '');
+  const A = averages(), live = coef(FxA, FyA, FxA / (0.5 * ULAT * ULAT * dragRef()), MzA), L = live.Lp;
+  const cop = A ? A.cop : copPct(FyA, MzA, live.cl);
+  $('hCm').textContent = A ? `${A.cm.toFixed(3)} ± ${A.cmS.toFixed(3)}` : live.cm.toFixed(3); $('hCop').textContent = isFinite(cop) ? `${cop.toFixed(0)}%` : '–';
+  if (A) {
+    $('hCd').textContent = `${A.cd.toFixed(3)} ± ${A.cdS.toFixed(3)}`; $('hCl').textContent = `${A.cl.toFixed(3)} ± ${A.clS.toFixed(3)}`;
+    $('hSt').textContent = isFinite(A.st) ? A.st.toFixed(3) : '–';
+    $('hD').textContent = fmt(A.cd * qP * L) + ' ' + forceUnit(); $('hL').textContent = fmt(A.cl * qP * L) + ' ' + forceUnit();
+  } else {
+    const wait = Math.max(0, avgFrom - tAir) / Math.max(1e-12, spf * (1000 / TICK_MS) * stepSec());   // real seconds until averaging starts
+    $('hCd').textContent = `${live.cd.toFixed(3)} · settling ${Math.ceil(wait)} s`; $('hCl').textContent = live.cl.toFixed(3); $('hSt').textContent = '–';
+    $('hD').textContent = fmt(live.cd * qP * L) + ' ' + forceUnit(); $('hL').textContent = fmt(live.cl * qP * L) + ' ' + forceUnit();
+  }
+  $('hCd').parentElement.title = `Blockage ${blkPct().toFixed(1)}%, corrected ×${live.k.toFixed(3)}. Reference: ${refIsChord() ? (DIM === 3 ? 'plan area' : 'chord') : (DIM === 3 ? 'frontal area' : 'frontal height')}.`;
+  $('hT').textContent = fmt(tAir) + ' s';
+  // accuracy checks: 2D cylinder Re 100 (Park, Kwon & Choi 1998), 3D sphere Re 100 (standard drag curve, steady: no shedding)
+  const R = { cyl: { cd: 1.33, st: 0.165 }, sph: { cd: 1.09 }, ahmed: { cd: .285 } }[src?.kind];
+  $('hRefBox').hidden = !R;
+  if (R) { const p = (v, r) => isFinite(v) ? `${v >= r ? '+' : '−'}${Math.abs(100 * (v / r - 1)).toFixed(1)}%` : '–';
+    $('hRef').textContent = A ? `Cd ${p(A.cd, R.cd)}` + (R.st ? ` · St ${p(A.st, R.st)}` : '') : 'after settling';
+    $('hRefBox').title = { cyl: 'Known 2D cylinder at Re 100 (Park, Kwon & Choi 1998): Cd 1.33, St 0.165', sph: 'Known sphere at Re 100 (standard drag curve, Schiller–Naumann): Cd 1.09',
+      ahmed: 'Ahmed body, 25° slant, measured in a wind tunnel at Re 4.3 million (Ahmed, Ramm & Faltin 1984): Cd 0.285' }[src.kind]; }
+  $('hTun').textContent = DIM === 3 ? `${fmt(NX * dx)} × ${fmt(NY * dx)} × ${fmt(NZ * dx)} m` : `${fmt(NX * dx)} × ${fmt(NY * dx)} m`;
+  if (view === 'speed') $('lg1').textContent = `${fmt(1.6 * V.speed)} m/s`;
+}
+// Load cap, so a laptop GPU (e.g. Dell G15) stays cool: the view updates at most 30 times a second (TICK_MS),
+// and each update's GPU work (solver + drawing, timed through a readback that waits for the GPU) is held to LOAD of the tick.
+// Windows counts some driver/browser work on top, so Task Manager reads higher than LOAD.
+const LOAD = 0.5, TICK_MS = 1000 / 30;
+let spf = DYE_EVERY;
+const px = new Uint8Array(4);
+// Timers come from a worker: when the window is hidden or minimized Chrome stops requestAnimationFrame and slows page
+// timers to about once a second, but worker timers keep their pace, so the sim and video export keep running in the background.
+const timerW = (() => { try { return new Worker(URL.createObjectURL(new Blob(['onmessage = e => setTimeout(() => postMessage(e.data), e.data.ms)'], { type: 'text/javascript' }))); } catch { return null; } })();
+const waits = new Map(); let waitId = 0;
+if (timerW) timerW.onmessage = e => { waits.get(e.data.id)(); waits.delete(e.data.id); };
+const sleep = ms => new Promise(r => { if (!timerW) return setTimeout(r, ms); const id = ++waitId; waits.set(id, r); timerW.postMessage({ id, ms }); });
+async function loop() {
+  for (;;) {
+    const t0 = performance.now();
+    try { if (DIM === 3) await frame3(); else frame(); } catch (e) { console.error(e); $('msg').textContent = e.message; paused = true; }
+    await sleep(Math.max(0, TICK_MS - (performance.now() - t0)));
+  }
+}
+function frame() {
+  const t0 = performance.now(), live = mode === 'sim' && !paused && !rec;
+  if (live) {
+    advance(spf);
+    if (!isFinite(FxA)) {   // diverged: stop and say so instead of silently restarting from t = 0
+      const t = $('hT').textContent; reset(); paused = true; $('pause').textContent = 'Run';
+      $('msg').textContent = `Diverged at t = ${t}. Lower Wind, raise Tunnel length, or smooth sharp corners, then Run.`;
+    }
+    stats();
+  }
+  if (!document.hidden) { render(); drawGraph(); }   // nobody sees a hidden window: skip the drawing
+  if (!live) return;
+  gl.readPixels(0, 0, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, px);   // wait for the GPU so the time below is real
+  msPerStep = Math.min(msPerStep, (performance.now() - t0) / spf);
+  spf = stepsFor(msPerStep);
+}
+// Work is sized from the GPU's best (full-clock) time per step, not the latest one: a lightly loaded GPU lowers its clock,
+// steps get slower, and sizing from the latest time spiralled down to 8 steps per tick.
+let msPerStep = Infinity;
+const stepsFor = ms => Math.max(DYE_EVERY, Math.min(2 * STEPS, Math.round(LOAD * TICK_MS / ms / DYE_EVERY) * DYE_EVERY));
+function calibrate() {   // short burst at the first Start so the GPU reaches full clock once
+  for (let k = 0; k < 6; k++) { const a = performance.now(); advance(STEPS); msPerStep = Math.min(msPerStep, (performance.now() - a) / STEPS); }
+  spf = stepsFor(msPerStep);
+}
+
+// ---------- UI ----------
+function setPair(id, v) { V[id] = v; $(id).value = v; $(id + 'N').value = +v.toPrecision(4); }
+function pair(id, onCommit) {
+  const r = $(id), n = $(id + 'N');
+  const take = v => { if (isFinite(v) && (id === 'aoa' || v > 0)) { V[id] = v; return true; } };
+  r.oninput = () => { take(+r.value) && (n.value = r.value); };
+  n.oninput = () => { take(+n.value) && (r.value = n.value); };
+  r.onchange = n.onchange = () => onCommit && onCommit();
+}
+pair('aoa', reset);      // angle changes the outline -> rebuild
+pair('size', () => clearHistory(0.5)); pair('speed', () => clearHistory(0.5)); // Reynolds number + forces change live; averages restart
+$('ref').onchange = () => stats();
+$('nu').onchange = () => clearHistory(0.5);
+$('blk').onchange = reset;
+$('grid').onchange = () => { if (DIM === 2) allocGrid($('grid').value); else ms3 = Infinity; reset(); };   // 3D re-allocates inside reset
+
+$('file').onchange = e => { const file = e.target.files[0]; e.target.value = ''; if (file) openFile(file); }; // reset so the same re-exported file loads again
+const drop = $('drop');
+addEventListener('dragover', e => { e.preventDefault(); drop.classList.add('over'); });
+addEventListener('dragleave', () => drop.classList.remove('over'));
+addEventListener('drop', e => { e.preventDefault(); drop.classList.remove('over'); const file = e.dataTransfer.files[0]; if (file && mode === 'setup') openFile(file); });
+let windBeforeCyl = null, tlBeforeCar = null;   // the check sets a tiny wind; the next part gets the user's wind back
+// the known answers are for a free body: no floor contact, no angle, no flip
+function checkSetup() { pos = 'mid'; for (const b of $('posSeg').children) b.classList.toggle('on', b.dataset.v === 'mid'); setPair('aoa', 0); $('flip').checked = false; }
+$('cylBtn').onclick = () => {   // 10 mm cylinder, wind set so Re = 100 exactly
+  if (src?.kind !== 'cyl') windBeforeCyl = V.speed;
+  src = { kind: 'cyl', label: 'Cylinder D 10 mm, Re 100 · known answer Cd 1.33, St 0.165' }; $('ref').value = 'height'; checkSetup();
+  geometryChanged(); setPair('speed', 100 * num('nu') / V.size); clearHistory();
+};
+$('sample').onclick = () => { src = SAMPLES.sample(); checkSetup(); $('wheels').checked = false; geometryChanged(); };   // free in mid-air (the car left Floor + wheels on)
+const CHECKS = ['cyl', 'sph', 'ahmed'];   // known-answer parts: they set their own wind, the next part gets the user's back
+$('ahmedBtn').onclick = () => {
+  if (!CHECKS.includes(src?.kind)) windBeforeCyl = V.speed;
+  src = SAMPLES.ahmed(); checkSetup(); pos = 'floor'; for (const b of $('posSeg').children) b.classList.toggle('on', b.dataset.v === 'floor');
+  $('wheels').checked = false; $('ref').value = 'auto'; geometryChanged(); setPair('speed', 40); clearHistory();
+};
+$('carBtn').onclick = () => {   // the car drives on the road: Floor, wheels spinning
+  src = SAMPLES.car(); setPair('aoa', 0); pos = 'floor'; for (const b of $('posSeg').children) b.classList.toggle('on', b.dataset.v === 'floor');
+  $('wheels').checked = true; geometryChanged();
+};
+$('plane').onchange = geometryChanged;
+$('flip').onchange = $('tl').onchange = reset;
+$('units').onchange = autoSize;
+// segmented control: highlight the clicked button, pass its value on
+const seg = (id, cb) => { for (const b of $(id).children) b.onclick = () => { for (const o of $(id).children) o.classList.toggle('on', o === b); cb(b.dataset.v); }; };
+const segVal = id => $(id).querySelector('.on').dataset.v;
+seg('viewSeg', v => { view = v; setLegend(); });
+let pos = 'mid';
+seg('posSeg', v => { pos = v; reset(); });
+$('wheels').onchange = () => reset();
+// ---------- Resources panel: this app's real CPU / GPU / RAM, fed once a second by the desktop app (main.js) ----------
+const mon = $('mon'), MON = { cpu: [], gpu: [], ram: [] }, MCOL = { cpu: '#7cc4ff', gpu: '#ffb27a', ram: '#c9ccd3' };
+function spark(id, a, col) {   // last 60 samples, 0-100 %, newest at the right
+  const g = $(id).getContext('2d'), W = g.canvas.width, H = g.canvas.height;
+  g.clearRect(0, 0, W, H); g.fillStyle = 'rgba(255,255,255,.04)'; g.fillRect(0, 0, W, H);
+  if (a.length < 2) return;
+  const pt = i => [W - (a.length - 1 - i) * W / 59, H - 2 - (H - 4) * Math.min(100, a[i]) / 100];
+  g.beginPath(); a.forEach((_, i) => g.lineTo(...pt(i)));
+  g.strokeStyle = col; g.lineWidth = 3; g.lineJoin = 'round'; g.stroke();
+  g.lineTo(W, H); g.lineTo(pt(0)[0], H); g.closePath(); g.globalAlpha = .15; g.fillStyle = col; g.fill(); g.globalAlpha = 1;
+}
+if (window.aeroMon) aeroMon.onStats(s => {
+  const ramPct = 100 * s.ram / s.ramTotal, gb = s.ram / 2 ** 30;
+  for (const [k, v] of [['cpu', s.cpu], ['gpu', s.gpu], ['ram', ramPct]]) { MON[k].push(v); if (MON[k].length > 60) MON[k].shift(); }
+  $('mCpu').textContent = s.cpu.toFixed(0) + ' %'; $('mGpu').textContent = s.gpu.toFixed(0) + ' %';
+  $('mRam').textContent = `${gb < 1 ? Math.round(gb * 1024) + ' MB' : gb.toFixed(2) + ' GB'} · ${ramPct.toFixed(0)} %`;
+  $('monMini').textContent = `CPU ${s.cpu.toFixed(0)}% · GPU ${s.gpu.toFixed(0)}% · ${gb.toFixed(1)} GB`;
+  if (!mon.classList.contains('min')) for (const k in MON) spark('g' + k[0].toUpperCase() + k.slice(1), MON[k], MCOL[k]);
+});
+else $('monNote').textContent = 'Live usage needs the installed Aero 3D app.';
+// panels docked in the same corner stack instead of covering each other
+function stackPanels() {
+  const off = {};
+  for (const p of document.querySelectorAll('.panel')) {
+    const c = p.dataset.c; if (!c || p.style.left) continue;   // a panel being dragged has inline left/top
+    const o = off[c] || 12; p.style[c[0] === 't' ? 'top' : 'bottom'] = o + 'px'; off[c] = o + p.offsetHeight + 8;
+  }
+}
+// Panels (Resources, Graphs): collapse / expand, and drag to dock into the nearest corner; both remembered for next time
+function dockPanel(el, key) {
+  const head = el.querySelector('.phead'), btn = el.querySelector('.pbtn');
+  const save = () => localStorage.setItem(key, JSON.stringify({ c: el.dataset.c, min: el.classList.contains('min') }));
+  const dock = c => { el.className = `panel ${c}` + (el.classList.contains('min') ? ' min' : ''); el.dataset.c = c; el.style.cssText = ''; stackPanels(); };
+  const sync = () => { btn.textContent = el.classList.contains('min') ? '+' : '−'; stackPanels(); };
+  try { const m = JSON.parse(localStorage.getItem(key)); if (m) { dock(m.c || el.dataset.c); el.classList.toggle('min', !!m.min); } } catch { }
+  sync();
+  btn.onclick = () => { el.classList.toggle('min'); sync(); save(); el.dispatchEvent(new Event('toggle')); };
+  head.onpointerdown = e => {
+    if (e.target === btn) return;
+    const box = $('view').getBoundingClientRect(), r = el.getBoundingClientRect(), dx = e.clientX - r.left, dy = e.clientY - r.top;
+    head.setPointerCapture(e.pointerId);
+    head.onpointermove = m => { el.className = 'panel' + (el.classList.contains('min') ? ' min' : '');
+      el.style.cssText = `left:${m.clientX - box.left - dx}px;top:${m.clientY - box.top - dy}px`; };
+    head.onpointerup = () => {
+      head.onpointermove = head.onpointerup = null;
+      const q = el.getBoundingClientRect(), cx = q.left + q.width / 2 - box.left, cy = q.top + q.height / 2 - box.top;
+      dock((cy < box.height / 2 ? 't' : 'b') + (cx < box.width / 2 ? 'l' : 'r')); save();
+    };
+  };
+}
+dockPanel(mon, 'aeroMon'); dockPanel($('gp'), 'aeroGraphs');
+
+// ---------- Graphs panel: numbers over time, Cp along the surface, pinned runs to compare ----------
+let gpMode = 'cd', cpAvg = null, gpTick = 0;
+const GP = $('gpC'), gpx = GP.getContext('2d'), GPU_ = { cd: '', cl: '', drag: 'N/m', lift: 'N/m' };
+const NAMES = { cd: 'Cd', cl: 'Cl', drag: 'Drag', lift: 'Lift' };
+let runs = []; try { runs = JSON.parse(localStorage.getItem('aeroRuns')) || []; } catch { }
+seg('gpSeg', v => { gpMode = v; $('runs').hidden = v !== 'runs'; $('sweep').hidden = v !== 'polar'; $('gchk').hidden = v !== 'gridchk'; drawGraph(true); });
+$('gp').addEventListener('toggle', () => drawGraph(true));
+// one plot: sets [{x, y, col, dots}], axis titles, optional mean ± sd band from `from`, invert = larger values lower (for Cp)
+function plot(sets, o) {
+  const c = gpx, W = GP.width, Hh = GP.height, m = { l: 96, r: 18, t: 40, b: 50 };
+  c.clearRect(0, 0, W, Hh); c.font = '20px Segoe UI, sans-serif'; c.textBaseline = 'middle';
+  const ys = sets.flatMap(s => s.y.filter((v, i) => isFinite(v) && (o.yFrom === undefined || s.x[i] >= o.yFrom))), xs = sets.flatMap(s => s.x);
+  if (!ys.length) { c.fillStyle = '#8b909a'; c.fillText(o.empty || 'No data yet: run the simulation', m.l, Hh / 2); return; }
+  let y0 = Math.min(...ys), y1 = Math.max(...ys); if (y1 - y0 < 1e-9) { y0 -= Math.abs(y0) * .05 + 1e-6; y1 += Math.abs(y1) * .05 + 1e-6; }
+  const pad = (y1 - y0) * .08; y0 -= pad; y1 += pad;
+  const x0 = Math.min(...xs), x1 = Math.max(...xs) > x0 ? Math.max(...xs) : x0 + 1;
+  const X = x => m.l + (x - x0) / (x1 - x0) * (W - m.l - m.r);
+  const Y = y => o.invert ? m.t + (y - y0) / (y1 - y0) * (Hh - m.t - m.b) : Hh - m.b - (y - y0) / (y1 - y0) * (Hh - m.t - m.b);
+  c.strokeStyle = '#22252c'; c.lineWidth = 1; c.fillStyle = '#8b909a';
+  for (let i = 0; i <= 4; i++) {   // grid + tick labels
+    const yv = y0 + (y1 - y0) * i / 4, xv = x0 + (x1 - x0) * i / 4;
+    c.beginPath(); c.moveTo(m.l, Y(yv)); c.lineTo(W - m.r, Y(yv)); c.stroke();
+    c.textAlign = 'right'; c.fillText(fmt(yv), m.l - 10, Y(yv));
+    c.textAlign = 'center'; c.fillText(fmt(xv), X(xv), Hh - m.b + 20);
+  }
+  c.textAlign = 'right'; c.fillText(o.xl, W - m.r, Hh - 8); c.textAlign = 'left'; c.fillText(o.yl, 6, 14);
+  c.save(); c.beginPath(); c.rect(m.l, m.t, W - m.l - m.r, Hh - m.t - m.b); c.clip();
+  if (o.mean !== undefined) {   // settled window: mean ± spread
+    const xa = X(o.from); c.fillStyle = 'rgba(124,196,255,.12)'; c.fillRect(xa, Math.min(Y(o.mean - o.sd), Y(o.mean + o.sd)), W - m.r - xa, Math.abs(Y(o.mean + o.sd) - Y(o.mean - o.sd)));
+    c.setLineDash([8, 8]); c.strokeStyle = '#7cc4ff'; c.beginPath(); c.moveTo(xa, Y(o.mean)); c.lineTo(W - m.r, Y(o.mean)); c.stroke();
+    c.strokeStyle = '#3a3e47'; c.beginPath(); c.moveTo(xa, m.t); c.lineTo(xa, Hh - m.b); c.stroke(); c.setLineDash([]);
+  }
+  for (const s of sets) {
+    c.strokeStyle = c.fillStyle = s.col; c.lineWidth = 3; c.lineJoin = 'round';
+    if (s.dots) { for (let i = 0; i < s.x.length; i++) if (isFinite(s.y[i])) c.fillRect(X(s.x[i]) - 2.5, Y(s.y[i]) - 2.5, 5, 5); }
+    else { c.beginPath(); s.x.forEach((x, i) => c.lineTo(X(x), Y(s.y[i]))); c.stroke(); }
+  }
+  c.restore();
+}
+// time series of one quantity (blockage-corrected), at most ~800 points
+function series(kind) {
+  const A = averages(), cdh = A ? A.cdh : FxA / (0.5 * ULAT * ULAT * dragRef()), qP = 0.5 * num('dens') * V.speed * V.speed;
+  const n = H.t.length, step = Math.max(1, Math.floor(n / 800)), x = [], y = [];
+  for (let i = 0; i < n; i += step) {
+    const c = coef(H.fx[i], H.fy[i], cdh), L = c.Lp;
+    x.push(H.t[i]); y.push(kind === 'cd' ? c.cd : kind === 'cl' ? c.cl : kind === 'drag' ? c.cd * qP * L : c.cl * qP * L);
+  }
+  return { x, y, A };
+}
+// Cp on the surface: read the flow back (slow, so about once a second), Cp in fluid cells touching the part, smoothed over reads
+const cpBuf = [];
+function readCp() {
+  const k = coef(1, 0, averages()?.cdh ?? FxA / (0.5 * ULAT * ULAT * dragRef())).k;
+  gl.bindFramebuffer(gl.FRAMEBUFFER, stFB[cur]);
+  for (let a = 0; a < 3; a++) { if (!cpBuf[a] || cpBuf[a].length !== N * 4) cpBuf[a] = new Float32Array(N * 4); gl.readBuffer(gl.COLOR_ATTACHMENT0 + a); gl.readPixels(0, 0, NX, NY, gl.RGBA, gl.FLOAT, cpBuf[a]); }
+  if (!cpAvg || cpAvg.length !== N) cpAvg = new Float32Array(N).fill(NaN);
+  const [b0, b1, b2] = cpBuf;
+  for (let y = 1; y < NY - 1; y++) for (let x = 1; x < NX - 1; x++) {
+    const i = y * NX + x;
+    if (solid[i] || !(solid[i - 1] === 1 || solid[i + 1] === 1 || solid[i - NX] === 1 || solid[i + NX] === 1)) continue;
+    const j = i * 4, rho = b0[j] + b0[j + 1] + b0[j + 2] + b0[j + 3] + b1[j] + b1[j + 1] + b1[j + 2] + b1[j + 3] + b2[j];
+    const cp = (rho - 1) / 3 / (0.5 * ULAT * ULAT) * k;
+    cpAvg[i] = isNaN(cpAvg[i]) ? cp : cpAvg[i] * .8 + cp * .2;
+  }
+}
+function cpSets() {   // upper surface = air above the part, lower = air below, else front/back faces
+  let xa = NX, xb = 0; for (let k = 0; k < N; k++) if (solid[k] === 1) { const x = k % NX; xa = Math.min(xa, x); xb = Math.max(xb, x); }
+  const S = { up: { x: [], y: [], col: '#7cc4ff', dots: 1 }, lo: { x: [], y: [], col: '#ffb27a', dots: 1 }, side: { x: [], y: [], col: '#8b909a', dots: 1 } };
+  if (cpAvg) for (let i = NX; i < N - NX; i++) if (isFinite(cpAvg[i]) && !solid[i]) {
+    const s = solid[i + NX] === 1 ? S.up : solid[i - NX] === 1 ? S.lo : S.side;
+    s.x.push((i % NX - xa) / Math.max(1, xb - xa)); s.y.push(cpAvg[i]);
+  }
+  return S;
+}
+function drawGraph(force) {
+  if (mode !== 'sim' || $('gp').classList.contains('min') || document.hidden) return;
+  if (!force && ++gpTick % 15) return;   // twice a second is plenty
+  if (gpMode === 'runs') return drawRuns();
+  if (gpMode === 'polar') return drawPolar();
+  if (gpMode === 'gridchk') return drawGridChk();
+  if (gpMode === 'cp' && DIM === 3) {
+    plot([], { xl: '', yl: '', empty: 'Surface Cp is 2D only for now: use the Pressure view on a slice.' }); $('gpStat').textContent = ''; return;
+  }
+  if (gpMode === 'cp') {
+    if (!paused || force) readCp();
+    const S = cpSets(); plot([S.side, S.lo, S.up], { xl: 'x / L  (front → back)', yl: 'Cp', invert: true, empty: 'Cp appears after a second of running' });
+    $('gpStat').textContent = 'blue: upper surface · orange: lower · grey: front/back faces'; $('gpMini').textContent = '';
+    return;
+  }
+  GPU_.drag = GPU_.lift = forceUnit();
+  const s = series(gpMode), A = s.A, mean = A && { cd: A.cd, cl: A.cl }[gpMode], sd = A && { cd: A.cdS, cl: A.clS }[gpMode];
+  const qL = 0.5 * num('dens') * V.speed * V.speed * coef(0, 0, 0).Lp;
+  const m = A && (gpMode === 'drag' ? { mean: A.cd * qL, sd: A.cdS * qL } : gpMode === 'lift' ? { mean: A.cl * qL, sd: A.clS * qL } : { mean, sd });
+  const tmax = s.x.at(-1) || 0;
+  plot([{ ...s, col: '#e9eaee' }], { xl: 'time (s)', yl: NAMES[gpMode] + (GPU_[gpMode] ? ` (${GPU_[gpMode]})` : ''), yFrom: Math.min(avgFrom, tmax) * .5,
+    ...(m ? { mean: m.mean, sd: m.sd, from: avgFrom } : {}) });
+  $('gpStat').textContent = m ? `mean ${fmt(m.mean)} ± ${fmt(m.sd)} ${GPU_[gpMode]} · from ${fmt(avgFrom)} s` : 'averaging starts once the air has crossed the tunnel';
+  $('gpMini').textContent = A ? `Cd ${A.cd.toFixed(3)} · Cl ${A.cl.toFixed(3)}` : '';
+}
+// angle sweep: each angle reset and run until settled plus one tunnel crossing of averaging, then the next angle
+let sweep = null, polar = [];
+function drawPolar() {
+  const a = polar.map(r => r.a), L = (k, col) => [{ x: a, y: polar.map(r => r[k]), col }, { x: a, y: polar.map(r => r[k]), col, dots: 1 }];
+  plot([...L('cd', '#7cc4ff'), ...L('cl', '#ffb27a'), ...L('cm', '#8b909a')], { xl: 'angle (°)', yl: 'Cd · Cl · Cm',
+    empty: sweep ? 'First angle is running…' : 'Set the angles below and press "Run sweep".' });
+  $('gpStat').textContent = sweep ? sweep.msg : polar.length ? 'blue: Cd · orange: Cl · grey: Cm ¼' : '';
+}
+// run until settled plus one tunnel crossing of averaging: the averages, null (diverged or grid too big), undefined (stopped)
+async function settle() {
+  for (;;) {
+    await sleep(250); if (sweep.stop || mode !== 'sim') return undefined;
+    const A = averages(); if (A && A.span >= flowThrough()) return A;
+    if (paused && (/^Diverged/.test($('msg').textContent) || (DIM === 3 && Sim3D.err))) return null;
+  }
+}
+const go = () => { paused = false; $('pause').textContent = 'Pause'; drawGraph(true); };
+$('swGo').onclick = async () => {
+  if (sweep) { sweep.stop = true; return; }
+  const a0 = num('swFrom'), a1 = num('swTo'), st = Math.max(.5, Math.abs(num('swStep')) || 1) * (a1 >= a0 ? 1 : -1), list = [];
+  for (let a = a0; (a - a1) * Math.sign(st) <= 1e-9 && list.length <= 60; a += st) list.push(+a.toFixed(3));
+  if (!isFinite(a0) || !isFinite(a1) || list.length > 60) { $('gpStat').textContent = 'Use 1 to 60 angles.'; return; }
+  sweep = { stop: false, msg: '' }; polar = []; $('swGo').textContent = 'Stop'; $('gcGo').disabled = true;   // one job at a time
+  for (const [i, a] of list.entries()) {
+    sweep.msg = `sweep: ${fmt(a)}° (${i + 1} of ${list.length}), running until it settles`;
+    setPair('aoa', a); reset(); go();
+    const A = await settle(); if (A === undefined) break;   // null: diverged, record a gap and go on
+    polar.push(A ? { a, cd: A.cd, cdS: A.cdS, cl: A.cl, clS: A.clS, cm: A.cm } : { a, cd: NaN, cdS: NaN, cl: NaN, clS: NaN, cm: NaN });
+    drawGraph(true);
+  }
+  sweep = null; $('swGo').textContent = 'Run sweep'; $('gcGo').disabled = false; drawGraph(true);
+};
+// grid check: the same run on coarser to finer grids; if Cd still moves between the last two, the grid is too coarse
+let gridRes = [];
+function drawGridChk() {
+  const x = gridRes.map(r => r.cells), L = (k, col) => [{ x, y: gridRes.map(r => r[k]), col }, { x, y: gridRes.map(r => r[k]), col, dots: 1 }];
+  plot([...L('cd', '#7cc4ff'), ...L('cl', '#ffb27a')], { xl: 'cells along the part', yl: 'Cd · Cl',
+    empty: sweep ? 'The first grid is running…' : 'Press "Run grid check": the same run on each grid, coarse to fine.' });
+  const r = gridRes.filter(q => isFinite(q.cd)), a = r.at(-2), b = r.at(-1), ch = a && 100 * Math.abs(b.cd / a.cd - 1);
+  $('gpStat').textContent = sweep ? sweep.msg : !b ? (gridRes.length ? 'No grid settled.' : '') : !a ? `${b.grid}: Cd ${b.cd.toFixed(3)}`
+    : `Cd ${a.cd.toFixed(3)} → ${b.cd.toFixed(3)} (${ch.toFixed(1)}%) from ${a.grid} to ${b.grid}: ` +
+      (ch < 2 ? 'settled, this grid is fine enough' : ch < 5 ? 'close, a finer grid would still move it a little' : 'still changing, treat Cd as rough');
+}
+$('gcGo').onclick = async () => {
+  if (sweep) { sweep.stop = true; return; }
+  // 3D Draft is too coarse for a floor gap: ~2 cells under the sample car get sealed, so it would compare a different shape
+  const keep = $('grid').value, list = [...(DIM === 3 ? [] : ['draft']), 'normal', 'fine', ...($('gcUltra').checked ? ['ultra'] : [])];
+  sweep = { stop: false, msg: '' }; gridRes = []; $('gcGo').textContent = 'Stop'; $('swGo').disabled = true;
+  for (const [i, g] of list.entries()) {
+    sweep.msg = `grid check: ${g} (${i + 1} of ${list.length}), running until it settles`;
+    $('grid').value = g; $('grid').onchange(); go();
+    const A = await settle(); if (A === undefined) break;
+    gridRes.push({ grid: g, cells: Math.round(Lc), cd: A ? A.cd : NaN, cl: A ? A.cl : NaN, cm: A ? A.cm : NaN });
+    drawGraph(true);
+  }
+  sweep = null; $('gcGo').textContent = 'Run grid check'; $('swGo').disabled = false;
+  if ($('grid').value !== keep) { $('grid').value = keep; $('grid').onchange(); if (mode === 'sim') go(); }   // back to the user's grid
+  drawGraph(true);
+};
+// pinned runs: bars of mean Cd and Cl with ± spread, plus a table
+const esc = t => String(t).replace(/[&<>"']/g, ch => `&#${ch.charCodeAt(0)};`);   // run names come from project files: never raw HTML
+const runName = () => `${(src?.label || src?.kind || 'part').split(' · ')[0]} · ${fmt(V.aoa)}° · ${fmt(V.speed)} m/s · ${pos}`;
+function drawRuns() {
+  const c = gpx, W = GP.width, Hh = GP.height; c.clearRect(0, 0, W, Hh); c.font = '20px Segoe UI, sans-serif'; c.textBaseline = 'middle';
+  if (!runs.length) { c.fillStyle = '#8b909a'; c.fillText('Press "Pin run" when a run has settled, then change the part or settings and pin again.', 20, Hh / 2); }
+  const vals = runs.flatMap(r => [r.cd + r.cdS, r.cl + r.clS, r.cl - r.clS, 0]), lo = Math.min(...vals, 0), hi = Math.max(...vals, 0.1);
+  const bw = (W - 60) / Math.max(1, runs.length), Y = v => Hh - 40 - (v - lo) / (hi - lo) * (Hh - 70);
+  runs.forEach((r, i) => {
+    const x = 40 + i * bw;
+    [['cd', '#7cc4ff', 0], ['cl', '#ffb27a', 1]].forEach(([k, col, j]) => {
+      const bx = x + bw * (.15 + j * .35), w = bw * .3, v = r[k], s = r[k + 'S'];
+      c.fillStyle = col; c.fillRect(bx, Math.min(Y(0), Y(v)), w, Math.abs(Y(v) - Y(0)));
+      c.strokeStyle = '#e9eaee'; c.lineWidth = 2; c.beginPath(); c.moveTo(bx + w / 2, Y(v - s)); c.lineTo(bx + w / 2, Y(v + s)); c.stroke();
+    });
+    c.fillStyle = '#8b909a'; c.textAlign = 'center'; c.fillText('#' + (i + 1), x + bw / 2, Hh - 18);
+  });
+  c.strokeStyle = '#3a3e47'; c.beginPath(); c.moveTo(30, Y(0)); c.lineTo(W - 10, Y(0)); c.stroke(); c.textAlign = 'start';
+  $('runs').innerHTML = !runs.length ? '' : '<table><tr><th>#  run</th><th>Re</th><th>Cd</th><th>Cl</th><th>St</th><th></th></tr>' + runs.map((r, i) =>
+    `<tr><td title="${esc(r.name)}">${i + 1}  ${esc(r.name)}</td><td>${fmt(r.re)}</td><td>${r.cd.toFixed(3)} ± ${r.cdS.toFixed(3)}</td><td>${r.cl.toFixed(3)}</td><td>${isFinite(r.st) ? r.st.toFixed(3) : '–'}</td><td><button data-i="${i}" title="Remove">×</button></td></tr>`).join('') + '</table>';
+  $('runs').querySelectorAll('button').forEach(b => b.onclick = () => { runs.splice(+b.dataset.i, 1); localStorage.setItem('aeroRuns', JSON.stringify(runs)); drawRuns(); });
+  $('gpStat').textContent = 'blue: Cd · orange: Cl · white bars: ± spread';
+}
+$('gpPin').onclick = () => {
+  const A = averages();
+  if (!A) { $('gpStat').textContent = 'Not settled yet: wait until the HUD shows Cd ± spread.'; return; }
+  runs.push({ name: runName(), re: V.speed * V.size / num('nu'), cd: A.cd, cdS: A.cdS, cl: A.cl, clS: A.clS, cm: A.cm, st: A.st, grid: $('grid').value, blk: blkPct() });
+  localStorage.setItem('aeroRuns', JSON.stringify(runs)); $('gpStat').textContent = `Pinned as #${runs.length}.`; if (gpMode === 'runs') drawRuns();
+};
+$('gpPng').onclick = () => { const name = `aero3d-graph-${gpMode}`; GP.toBlob(b => download(b, 'png', name)); };
+$('gpCsv').onclick = () => {
+  let rows;
+  if (gpMode === 'cp') { const S = cpSets(); rows = [['x_over_L', 'Cp', 'surface'], ...['up', 'lo', 'side'].flatMap(k => S[k].x.map((x, i) => [x.toFixed(5), S[k].y[i].toFixed(5), k]))]; }
+  else if (gpMode === 'gridchk') rows = [['grid', 'cells_along_part', 'Cd', 'Cl', 'Cm'], ...gridRes.map(r => [r.grid, r.cells, ...[r.cd, r.cl, r.cm].map(v => +(+v).toPrecision(6))])];
+  else if (gpMode === 'polar') rows = [['angle_deg', 'Cd', 'Cd_spread', 'Cl', 'Cl_spread', 'Cm'], ...polar.map(r => [r.a, r.cd, r.cdS, r.cl, r.clS, r.cm].map(v => +(+v).toPrecision(6)))];
+  else if (gpMode === 'runs') rows = [['run', 'Re', 'Cd', 'Cd_spread', 'Cl', 'Cl_spread', 'Cm', 'St', 'grid', 'blockage_pct'], ...runs.map(r => [`"${r.name.replace(/"/g, "'")}"`, r.re, r.cd, r.cdS, r.cl, r.clS, r.cm ?? '', r.st, r.grid, r.blk])];
+  else {
+    const A = averages(), cdh = A ? A.cdh : FxA / (0.5 * ULAT * ULAT * dragRef()), qP = 0.5 * num('dens') * V.speed * V.speed;
+    const u = DIM === 3 ? 'N' : 'N_per_m';
+    rows = [['time_s', 'Cd', 'Cl', 'Cm', 'drag_' + u, 'lift_' + u, 'settled']];
+    for (let i = 0; i < H.t.length; i++) { const c = coef(H.fx[i], H.fy[i], cdh, H.m[i]), L = c.Lp; rows.push([H.t[i], c.cd, c.cl, c.cm, c.cd * qP * L, c.cl * qP * L, +(H.t[i] >= avgFrom)].map(v => +(+v).toPrecision(6))); }
+  }
+  download(new Blob([rows.map(r => r.join(',')).join('\n')], { type: 'text/csv' }), 'csv', `aero3d-${gpMode === 'runs' ? 'compare' : gpMode === 'cp' ? 'cp' : gpMode === 'polar' ? 'polar' : gpMode === 'gridchk' ? 'gridcheck' : 'history'}`);
+};
+// smoke: lines and band change the inlet rake live (smoke already in the tunnel drifts out); off skips the smoke pass entirely
+pair('lines'); pair('dots');
+seg('cutSeg', v => { cut = v; geometryChanged(); });
+pair('depth', geometryChanged);
+seg('bandSeg', v => { band = v; });
+$('smoke').onchange = () => {
+  document.querySelectorAll('.smk').forEach(e => e.style.display = $('smoke').checked ? '' : 'none');
+  gl.clearColor(0, 0, 0, 0); for (const fb of dyeFB) { gl.bindFramebuffer(gl.FRAMEBUFFER, fb); gl.clear(gl.COLOR_BUFFER_BIT); } // no stale smoke when back on
+};
+
+// ---------- export: video (MediaRecorder) or PNG ----------
+let rec = null, wasPaused = false;
+const MIME = { mp4: ['video/mp4;codecs=avc1.640028', 'video/mp4'], webm: ['video/webm;codecs=vp9', 'video/webm'] };
+const mime = f => (MIME[f] || []).find(t => window.MediaRecorder && MediaRecorder.isTypeSupported(t));
+function xOpts() {
+  const k = +$('xRes').value, over = $('xOver').checked;
+  return { fmt: segVal('fmtSeg'), k, over, bar: over ? 2 * Math.round(9 + 9 * k) : 0, bps: +$('xBps').value,
+    len: Math.max(1, Math.min(600, num('xLen') || 10)), fps: +$('xFps').value, mode: segVal('xMode'), zero: segVal('xStart') === 'zero',
+    get steps() { return xSteps(this); } };
+}
+const round8 = v => Math.max(DYE_EVERY, Math.round(v / DYE_EVERY) * DYE_EVERY);
+function xSteps(o) {   // solver steps per video frame
+  if (o.mode === 'screen') return round8(spf * (1000 / TICK_MS) / o.fps);   // live steps per second spread over the frames
+  if (o.mode === 'real') return round8(1 / o.fps / stepSec());
+  return +$('xSpf').value * STEPS;
+}
+function xSummary() {
+  const o = xOpts(), png = o.fmt === 'png';
+  document.querySelectorAll('#exp .vid').forEach(e => e.style.display = png ? 'none' : '');
+  $('xSpfRow').style.display = png || o.mode !== 'custom' ? 'none' : '';
+  $('expGo').textContent = png ? 'Save image' : 'Record';
+  const n = o.len * o.fps, s = o.steps, dt = s * stepSec(); // physical seconds of air per frame
+  $('sF').textContent = n; $('sDt').textContent = fmt(dt) + ' s'; $('sSpan').textContent = fmt(n * dt) + ' s';
+  $('sSlow').textContent = '×' + fmt(o.len / (n * dt)); $('sSpf').textContent = s.toLocaleString();
+  const msS = DIM === 3 ? ms3 : msPerStep, eta = isFinite(msS) ? n * (s * msS / LOAD + 1000 / o.fps) / 1000 : NaN;
+  $('sEta').textContent = !isFinite(eta) ? '–' : eta < 120 ? Math.ceil(eta) + ' s' : eta < 7200 ? Math.ceil(eta / 60) + ' min' : fmt(eta / 3600) + ' h';
+  const [w, h] = exportDims(o.k); $('sMB').textContent = png ? `${w} × ${h + o.bar} px` : fmt(o.bps * o.len / 8e6) + ' MB';
+}
+// picture size for a resolution choice: 2D = grid × k; the small 3D slice is scaled to the same width as 2D Normal × k (even sizes for H.264)
+const viewCanvas = () => DIM === 3 ? $('c3') : cv;
+function exportDims(k) { const S = viewCanvas(), f = k * (DIM === 3 ? 960 / S.width : 1); return [2 * Math.round(S.width * f / 2), 2 * Math.round(S.height * f / 2)]; }
+function compose(c, o) {   // sim image scaled up, plus an optional bar with logo, readouts and legend
+  const [W, Hs] = exportDims(o.k), b = o.bar;
+  c.imageSmoothingEnabled = true; c.imageSmoothingQuality = 'high'; c.drawImage(viewCanvas(), 0, 0, W, Hs);
+  if (DIM === 2) c.drawImage(ov, 0, 0, W, Hs); else if (sliceAxis !== 3) c.drawImage($('ov3'), 0, 0, W, Hs);
+  if (!b) return;
+  c.fillStyle = '#0c0d10'; c.fillRect(0, Hs, W, b);
+  c.drawImage(logoImg, b * .2, Hs + b * .2, b * .6, b * .6);
+  c.textBaseline = 'middle'; const y = Hs + b / 2, fs = b * .3;
+  c.font = `600 ${fs}px Segoe UI, sans-serif`; c.fillStyle = '#e9eaee'; c.fillText('Aero 3D', b, y);
+  c.font = `${fs * .9}px Segoe UI, sans-serif`; c.fillStyle = '#8b909a';
+  const v = view[0].toUpperCase() + view.slice(1);
+  c.fillText(`${v} · ${fmt(V.speed)} m/s · Re ${$('hRe').textContent} · Cd ${$('hCd').textContent} · Cl ${$('hCl').textContent} · t ${$('hT').textContent}`, b + fs * 4.2, y);
+  const gw = W * .14, gx = W - gw - fs * 5.5, gr = c.createLinearGradient(gx, 0, gx + gw, 0);
+  STOPS[view === 'speed' ? 'seq' : 'div'].forEach((s, i, a) => gr.addColorStop(i / (a.length - 1), s));
+  c.fillStyle = gr; c.fillRect(gx, y - b * .06, gw, b * .12);
+  c.fillStyle = '#8b909a'; c.textAlign = 'right'; c.fillText($('lg0').textContent, gx - fs * .5, y);
+  c.textAlign = 'left'; c.fillText($('lg1').textContent, gx + gw + fs * .5, y); c.textAlign = 'start';
+}
+function download(blob, ext, name = `aero3d-${view}`) {
+  const a = document.createElement('a'), d = new Date(Date.now() - new Date().getTimezoneOffset() * 6e4);
+  a.href = URL.createObjectURL(blob); a.download = `${name}-${d.toISOString().slice(0, 19).replace(/[:T]/g, '-')}.${ext}`;
+  a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 1e4);
+}
+const xMsg = (t, err) => { $('expMsg').textContent = t; $('expMsg').classList.toggle('err', !!err); };
+async function exportRun() {
+  const o = xOpts(), c = document.createElement('canvas').getContext('2d');
+  const [cw, ch] = exportDims(o.k); c.canvas.width = cw; c.canvas.height = ch + o.bar;
+  if (o.fmt === 'png') { compose(c, o); c.canvas.toBlob(b => download(b, 'png')); xMsg('Image saved to your Downloads folder.'); return; }
+  const type = mime(o.fmt);
+  if (!type) return xMsg(`${o.fmt.toUpperCase()} recording is not supported by this browser. Try ${o.fmt === 'mp4' ? 'WebM' : 'MP4'}.`, true);
+  if (o.zero) reset();
+  const tr = c.canvas.captureStream(0), mr = new MediaRecorder(tr, { mimeType: type, videoBitsPerSecond: o.bps }), parts = [];
+  mr.ondataavailable = e => e.data.size && parts.push(e.data);
+  const stopped = new Promise(r => mr.onstop = r);
+  rec = { cancel: false }; $('expGo').disabled = true; $('expCancel').hidden = false; $('expClose').disabled = true;
+  mr.start(); mr.pause();
+  // the solver is slower than real time, so the recorder is paused while each frame computes and runs exactly 1/fps per frame.
+  // shortcut: frame length follows setTimeout accuracy (~±4 ms). Upgrade: WebCodecs + a muxer for exact timestamps.
+  const n = o.len * o.fps, steps = o.steps, t0 = performance.now(); let i = 0, diverged = false, recMs = 0;
+  for (; i < n && !rec.cancel; i++) {
+    // big frames (real time can be ~36,000 steps) run in chunks with load-cap rests, so the window stays responsive
+    let left = steps, busy = 0;
+    while (left > 0 && !rec.cancel) {
+      const tc = performance.now(), k = Math.min(512, left);
+      if (DIM === 3 && !(await adv3(k))) { await sleep(5); continue; }   // solver busy: retry, nothing ran
+      if (DIM !== 3) advance(k); left -= k; busy = performance.now() - tc;
+      if (left > 0) await sleep(busy * (1 / LOAD - 1));
+    }
+    if (!isFinite(FxA)) { diverged = true; break; }
+    if (rec.cancel) break;
+    const tc = performance.now();
+    stats(); if (DIM === 3) await render3(); else render(); compose(c, o);
+    busy += performance.now() - tc;
+    // timers run late (33 ms can take 46), so wait only until the recorder's total run time reaches (i+1)/fps
+    const ts = performance.now();
+    mr.resume(); tr.getVideoTracks()[0].requestFrame(); await sleep(Math.max(0, (i + 1) * 1000 / o.fps - recMs)); mr.pause();
+    recMs += performance.now() - ts;
+    await sleep(Math.max(0, busy * (1 / LOAD - 1) - 1000 / o.fps));   // same load cap as the live view
+    const secLeft = (performance.now() - t0) / (i + 1) * (n - i - 1) / 1000;
+    $('prog').firstChild.style.width = (100 * (i + 1) / n) + '%';
+    xMsg(`Recording frame ${i + 1} / ${n} · about ${secLeft < 120 ? Math.ceil(secLeft) + ' s' : Math.ceil(secLeft / 60) + ' min'} left`);
+  }
+  mr.stop(); await stopped;
+  const cancelled = rec.cancel; rec = null;
+  $('expGo').disabled = false; $('expCancel').hidden = true; $('expClose').disabled = false;
+  if (diverged) { reset(); return xMsg(`Solver diverged at frame ${i + 1}; nothing saved. Lower Wind or raise Tunnel length.`, true); }
+  if (cancelled) return xMsg('Cancelled.');
+  download(new Blob(parts, { type: mr.mimeType }), o.fmt);
+  xMsg('Saved to your Downloads folder.');
+}
+seg('fmtSeg', xSummary); seg('xStart', xSummary); seg('xMode', xSummary);
+['xRes', 'xOver', 'xBps', 'xLen', 'xFps', 'xSpf'].forEach(id => $(id).oninput = xSummary);
+$('saveBtn').onclick = () => {
+  wasPaused = paused; paused = true; $('exp').hidden = false; $('prog').firstChild.style.width = 0; xMsg('');
+  for (const o of $('xRes').options) { const [w, h] = exportDims(+o.value); o.textContent = `${w} × ${h}`; }   // follows the grid size
+  for (const b of $('fmtSeg').children) if (b.dataset.v !== 'png') { b.disabled = !mime(b.dataset.v); b.title = b.disabled ? 'Not supported by this browser' : ''; }
+  if ($('fmtSeg').querySelector('.on').disabled) $('fmtSeg').querySelector('[data-v=png]').click(); else xSummary();
+};
+const closeExp = () => { if (rec) return; $('exp').hidden = true; paused = wasPaused; $('pause').textContent = paused ? 'Run' : 'Pause'; };
+$('expClose').onclick = closeExp;
+addEventListener('keydown', e => e.key === 'Escape' && !$('exp').hidden && closeExp());
+$('expGo').onclick = exportRun;
+$('expCancel').onclick = () => rec && (rec.cancel = true);
+$('start').onclick = () => {
+  mode = 'sim'; paused = false; $('pause').textContent = 'Pause';
+  document.body.classList.add('sim'); $('simbar').insertBefore($('params'), $('viewSeg')); reset(); setLegend(); stackPanels();
+  if (DIM === 3) { if (!isFinite(ms3)) { paused = true; calibrate3().then(() => { Sim3D.reset(solid, ULAT); FxA = FyA = MzA = 0; it = 0; tAir = 0; clearHistory(); paused = false; }); } }
+  else if (!isFinite(msPerStep)) { calibrate(); reset(); }   // warm-up steps are thrown away
+};
+// ---------- 2D / 3D switch ----------
+async function setDim(d) {
+  if (d === DIM) return true;
+  for (const b of $('dimSeg').children) b.classList.toggle('on', +b.dataset.v === d);
+  if (d === 3) {
+    $('info').textContent = 'Starting the 3D solver…';
+    if (!(await Sim3D.init($('c3')))) {
+      for (const b of $('dimSeg').children) b.classList.toggle('on', b.dataset.v === '2');
+      $('info').textContent = '3D is not available: ' + Sim3D.err; $('info').classList.add('err'); return false;
+    }
+    Sim3D.setLut(LUT3());   // every time: a restarted GPU device has a fresh, empty LUT buffer
+  }
+  DIM = d; document.body.classList.toggle('d3', d === 3); ms3 = Infinity;
+  const G = d === 3 ? GRIDS3 : GRIDS, opt = $('grid').options;
+  for (const o of opt) o.textContent = `${o.value[0].toUpperCase() + o.value.slice(1)} · ${G[o.value].join(' × ')}${o.value === 'fine' ? ' (slower)' : o.value === 'ultra' ? ' (slowest)' : ''}`;
+  if (d === 2) { NZ = 1; allocGrid($('grid').value); } else NX = NY = NZ = 0;   // 3D allocates on the next reset
+  if (d === 2 && src?.kind === 'sph') src = null;
+  if (src) geometryChanged(); else reset();
+  return true;
+}
+seg('dimSeg', v => setDim(+v));
+$('sphBtn').onclick = () => {   // 10 mm sphere, wind set so Re = 100 exactly
+  if (!CHECKS.includes(src?.kind)) windBeforeCyl = V.speed;
+  src = { kind: 'sph', tris: sphereTris(0.005), label: 'Sphere D 10 mm, Re 100 · known answer Cd 1.09' }; $('ref').value = 'height'; checkSetup();
+  geometryChanged(); setPair('speed', 100 * num('nu') / V.size); clearHistory();
+};
+seg('sliceSeg', v => { sliceAxis = +v; $('sliceCtl').style.display = sliceAxis === 3 ? 'none' : ''; });
+$('sliceCtl').style.display = 'none';   // starts in the 3D view: no slice position
+seg('rakeSeg', () => {});
+$('slicePos').oninput = () => { $('slicePosT').textContent = $('slicePos').value + '%'; };
+$('back').onclick = () => {
+  mode = 'setup'; document.body.classList.remove('sim'); $('flowSec').append($('params')); reset();
+};
+$('pause').onclick = () => { paused = !paused; $('pause').textContent = paused ? 'Run' : 'Pause'; };
+$('reset').onclick = () => { reset(); paused = false; $('pause').textContent = 'Pause'; };
+
+// self-checks: binary + ASCII STL give the same triangle; DXF square with a circular hole gives 2 loops
+(() => {
+  const b = new ArrayBuffer(134), dv = new DataView(b); dv.setUint32(80, 1, true);
+  [0, 0, 0, 1, 0, 0, 0, 1, 0].forEach((v, j) => dv.setFloat32(96 + j * 4, v, true));
+  const a = new TextEncoder().encode('solid t\nfacet normal 0 0 1\nouter loop\nvertex 0 0 0\nvertex 1 0 0\nvertex 0 1 0\nendloop\nendfacet\nendsolid').buffer;
+  console.assert(parseSTL(b).join() === '0,0,0,1,0,0,0,1,0' && parseSTL(a).join() === parseSTL(b).join(), 'STL parser self-check failed');
+  const L = (x1, y1, x2, y2) => `0\nLINE\n10\n${x1}\n20\n${y1}\n11\n${x2}\n21\n${y2}\n`;
+  const dxf = '0\nSECTION\n2\nENTITIES\n' + L(0, 0, 10, 0) + L(10, 10, 10, 0) + L(10, 10, 0, 10) + L(0, 0, 0, 10) +
+    '0\nCIRCLE\n10\n5\n20\n5\n40\n2\n0\nENDSEC\n0\nEOF\n';
+  const d = parseDXF(dxf);
+  console.assert(d.loops.length === 2 && d.loops.some(l => l.length === 10), 'DXF parser self-check failed');
+})();
+
+allocGrid($('grid').value); reset(); loop();
+</script>
+</body></html>
