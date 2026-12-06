@@ -901,7 +901,8 @@ function drawOv3(k) {
   paint('#aeb8c6', 2.6); paint('#343840', .2);
 }
 async function adv3(n) {   // n 3D steps; same force bookkeeping as advance()
-  const r = await Sim3D.step(n, { U: ULAT, tau0: 0.5 + 3 * nuLat(), K: 18 * Math.SQRT2 * CS3 * CS3 });
+  // nup = real viscosity in grid units, for the 3D wall model (Ahmed Cd 0.72 -> 0.60, sphere Re1e4 0.51 -> 0.38; 2D tried: it cut airfoil lift)
+  const r = await Sim3D.step(n, { U: ULAT, tau0: 0.5 + 3 * nuLat(), K: 18 * Math.SQRT2 * CS3 * CS3, nup: ULAT * Lc / (V.speed * V.size / num('nu')) });
   if (!r) return false;   // busy or reset meanwhile: nothing ran, callers must not count it
   const a = 1 - (1 - (it < 200 ? 0.05 : 0.002)) ** n; it += n; tAir += n * stepSec();
   FxA += a * (r.fx - FxA); FyA += a * (r.fy - FyA); MzA += a * (r.m - MzA); record(tAir, r.fx, r.fy, r.m);

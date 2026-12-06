@@ -6,7 +6,7 @@
 window.Sim3D = (() => {
   const WG = 256;
   const COMMON = /* wgsl */`
-struct P { nx: u32, ny: u32, nz: u32, n: u32, U: f32, tau0: f32, K: f32, view: f32, axis: u32, k: u32, pw: u32, ph: u32, mx: f32, my: f32, nw: f32, pad: f32 };   // mx, my: moment point; nw: wheels
+struct P { nx: u32, ny: u32, nz: u32, n: u32, U: f32, tau0: f32, K: f32, view: f32, axis: u32, k: u32, pw: u32, ph: u32, mx: f32, my: f32, nw: f32, nup: f32 };   // mx, my: moment point; nw: wheels; nup: real viscosity (0 = wall model off)
 @group(0) @binding(0) var<uniform> p: P;
 const E = array<vec3<i32>, 19>(vec3(0,0,0), vec3(1,0,0), vec3(-1,0,0), vec3(0,1,0), vec3(0,-1,0), vec3(0,0,1), vec3(0,0,-1),
   vec3(1,1,0), vec3(-1,-1,0), vec3(1,-1,0), vec3(-1,1,0), vec3(1,0,1), vec3(-1,0,-1), vec3(1,0,-1), vec3(-1,0,1),
@@ -24,6 +24,7 @@ fn cell(x: u32, y: u32, z: u32) -> u32 { return x + p.nx * (y + p.ny * z); }
 @group(0) @binding(4) var<storage, read_write> part: array<vec4<f32>>;
 @group(0) @binding(12) var<storage, read> qidx: array<i32>;   // per cell: row in qbuf, or -1 (not next to the part)
 @group(0) @binding(13) var<storage, read> qbuf: array<f32>;   // per row, 19 wall distances q (0-1 of the link) from the STL
+@group(0) @binding(14) var<storage, read_write> omw: array<vec4<f32>>;   // per row: last step's om and slip us (wall model)
 @group(0) @binding(18) var<uniform> wh: array<vec4<f32>, 16>;   // wheel k: [2k] = axle x, y, radius, spin; [2k+1] = z from, to
 var<workgroup> red: array<vec4<f32>, ${WG}>;
 // spinning wheels: speed of the wall at a solid cell inside a wheel (axle along z), so the tyre surface rolls on the road
@@ -45,6 +46,37 @@ fn main(@builtin(global_invocation_id) g: vec3<u32>, @builtin(local_invocation_i
     } else {
       let x = i32(c % p.nx); let y = i32((c / p.nx) % p.ny); let z = i32(c / (p.nx * p.ny));
       var f: array<f32, 19>;
+      // wall model (as 2D): a wall cell gets the law-of-the-wall shear (Reichardt) at the real Reynolds number by letting
+      // the air slip along the wall just enough: shear = nu_eff * (u - us) / y, nu_eff from last step's om incl. LES
+      var us = vec3<f32>(0.); let r0 = qidx[c];
+      if (p.nup > 0. && r0 >= 0) {
+        var nrm = vec3<f32>(0.); var mov = false; var yw = 2.;
+        for (var i = 1u; i < 19u; i++) {
+          let q = vec3<i32>(x, y, z) - E[i];
+          if (all(q >= vec3<i32>(0)) && all(q < vec3<i32>(i32(p.nx), i32(p.ny), i32(p.nz))) && mask[cell(u32(q.x), u32(q.y), u32(q.z))] == 1u) {
+            nrm += vec3<f32>(E[i]); if (p.nw > .5 && any(uw(vec3<f32>(q) + .5) != vec3<f32>(0.))) { mov = true; }
+          }
+        }
+        if (dot(nrm, nrm) > 0. && !mov) {   // not next to a spinning wheel: its wall moves
+          nrm = normalize(nrm);
+          for (var i = 1u; i < 19u; i++) {
+            let q = vec3<i32>(x, y, z) - E[i];
+            if (all(q >= vec3<i32>(0)) && all(q < vec3<i32>(i32(p.nx), i32(p.ny), i32(p.nz))) && mask[cell(u32(q.x), u32(q.y), u32(q.z))] == 1u) {
+              let d = clamp(qbuf[u32(r0) * 19u + i], .01, 1.) * dot(vec3<f32>(E[i]), nrm); if (d > .05) { yw = min(yw, d); }
+            }
+          }
+          var r1 = 0.; var m1 = vec3<f32>(0.);
+          for (var i = 0u; i < 19u; i++) { let g = fin[i * p.n + c]; r1 += g; m1 += vec3<f32>(E[i]) * g; }
+          let u1 = m1 / r1; let ut = u1 - dot(u1, nrm) * nrm; let a = length(ut); let om1 = omw[u32(r0)].x;
+          let nue = select((p.tau0 - .5) / 3., (1. / om1 - .5) / 3., om1 > 0.);
+          if (a > 1e-6) {
+            var ta = sqrt(p.nup * a / yw);   // friction velocity: 8 damped steps of u/u_tau = f(y u_tau / nu) settle to 0.3%
+            for (var k = 0; k < 8; k++) { let yp = yw * ta / p.nup; ta = sqrt(ta * a / max(2.5 * log(1. + .4 * yp) + 7.8 * (1. - exp(-yp / 11.) - yp / 11. * exp(-.33 * yp)), 1e-3)); }
+            us = ut * clamp(1. - ta * ta * yw / (nue * a), 0., 1.);
+          }
+          us = mix(omw[u32(r0)].yzw, us, .02);   // eased in over ~50 steps: set from this step's speed it pumped air along the wall
+        }
+      }
       for (var i = 0u; i < 19u; i++) {
         let q = vec3<i32>(x, y, z) - E[i];
         if (q.x < 0 || q.y < 0 || q.y >= i32(p.ny) || q.z < 0 || q.z >= i32(p.nz)) {
@@ -57,8 +89,8 @@ fn main(@builtin(global_invocation_id) g: vec3<u32>, @builtin(local_invocation_i
             // curved wall (Bouzidi interpolated bounce-back): the surface sits q of the way to the solid cell, not halfway,
             // so the part has its real shape instead of grid steps. Falls back to plain bounce-back without a q.
             let v = fin[OPP[i] * p.n + c]; var fb = v; let r = qidx[c];
-            var mv = 0.;   // moving wall (spinning wheel): + 6 w (e . u_wall)
-            if (p.nw > .5) { mv = 6. * W[i] * dot(vec3<f32>(E[i]), uw(vec3<f32>(q) + .5)); }
+            var mv = 6. * W[i] * dot(vec3<f32>(E[i]), us);   // moving wall (wall-model slip, spinning wheel): + 6 w (e . u_wall)
+            if (p.nw > .5) { mv += 6. * W[i] * dot(vec3<f32>(E[i]), uw(vec3<f32>(q) + .5)); }
             fb = v + mv;
             if (r >= 0) {
               let qq = clamp(qbuf[u32(r) * 19u + i], .01, 1.);
@@ -85,6 +117,7 @@ fn main(@builtin(global_invocation_id) g: vec3<u32>, @builtin(local_invocation_i
       }
       let S = sqrt(xx * xx + yy * yy + zz * zz + 2. * (xy * xy + xz * xz + yz * yz));
       let om = 2. / (p.tau0 + sqrt(p.tau0 * p.tau0 + p.K * S / r));                      // Smagorinsky
+      if (r0 >= 0) { omw[u32(r0)] = vec4<f32>(om, us); }
       for (var i = 0u; i < 19u; i++) {                                                   // regularized collision
         let e = vec3<f32>(E[i]);
         let q = (e.x * e.x - 1./3.) * xx + (e.y * e.y - 1./3.) * yy + (e.z * e.z - 1./3.) * zz + 2. * (e.x * e.y * xy + e.x * e.z * xz + e.y * e.z * yz);
@@ -427,6 +460,7 @@ struct LO { @builtin(position) pos: vec4<f32>, @location(0) col: vec3<f32> };
         buf.lut = dev.createBuffer({ size: 512 * 16, usage: U.STORAGE | U.COPY_DST });
         buf.pts = dev.createBuffer({ size: 60 * 7 * NPT * 16, usage: U.STORAGE });   // up to 60 heights x 7 depths
         buf.qbuf = dev.createBuffer({ size: 19 * 4, usage: U.STORAGE | U.COPY_DST });   // replaced by setQ
+        buf.omw = dev.createBuffer({ size: 16, usage: U.STORAGE });                       // replaced by setQ
         buf.pp = dev.createBuffer({ size: NPMAX * 16, usage: U.STORAGE | U.COPY_DST });
         buf.ph = dev.createBuffer({ size: NPMAX * TK * 16, usage: U.STORAGE });
         buf.parU = dev.createBuffer({ size: 16, usage: U.UNIFORM | U.COPY_DST });
@@ -474,8 +508,8 @@ struct LO { @builtin(position) pos: vec4<f32>, @location(0) col: vec3<f32> };
   }
   const E = (l, b) => dev.createBindGroup({ layout: pipe[l].getBindGroupLayout(0), entries: b.map(([i, r]) => ({ binding: i, resource: r.createView ? r.createView() : { buffer: r } })) });
   function stepGroups() {   // the step reads the wall distances too, so it is rebuilt whenever setQ replaces them
-    bg.step = [E('step', [[0, buf.uni], [1, buf.f0], [2, buf.f1], [3, buf.mask], [4, buf.partA], [12, buf.qidx], [13, buf.qbuf], [18, buf.wh]]),
-               E('step', [[0, buf.uni], [1, buf.f1], [2, buf.f0], [3, buf.mask], [4, buf.partB], [12, buf.qidx], [13, buf.qbuf], [18, buf.wh]])];
+    bg.step = [E('step', [[0, buf.uni], [1, buf.f0], [2, buf.f1], [3, buf.mask], [4, buf.partA], [12, buf.qidx], [13, buf.qbuf], [14, buf.omw], [18, buf.wh]]),
+               E('step', [[0, buf.uni], [1, buf.f1], [2, buf.f0], [3, buf.mask], [4, buf.partB], [12, buf.qidx], [13, buf.qbuf], [14, buf.omw], [18, buf.wh]])];
   }
   // curved walls: qidx (Int32Array, one per cell: row or -1) and qbuf (Float32Array, 19 per row); from the STL on the CPU
   function setQ(qidx, qbuf) {
@@ -483,6 +517,7 @@ struct LO { @builtin(position) pos: vec4<f32>, @location(0) col: vec3<f32> };
     dev.queue.writeBuffer(buf.qidx, 0, qidx);
     buf.qbuf.destroy(); buf.qbuf = dev.createBuffer({ size: Math.max(76, qbuf.byteLength), usage: GPUBufferUsage.STORAGE | GPUBufferUsage.COPY_DST });
     if (qbuf.length) dev.queue.writeBuffer(buf.qbuf, 0, qbuf);
+    buf.omw.destroy(); buf.omw = dev.createBuffer({ size: Math.max(16, qbuf.length / 19 * 16), usage: GPUBufferUsage.STORAGE });   // zeros: no om yet
     stepGroups();
   }
   // the STL for the 3D view: Float32Array of [x, y, z, nx, ny, nz] per vertex, in cell coordinates
@@ -502,7 +537,7 @@ struct LO { @builtin(position) pos: vec4<f32>, @location(0) col: vec3<f32> };
   function setUni(o) {
     uu[0] = dims[0]; uu[1] = dims[1]; uu[2] = dims[2]; uu[3] = dims[0] * dims[1] * dims[2];
     uf[4] = o.U; uf[5] = o.tau0 || 0.6; uf[6] = o.K || 0; uf[7] = o.view || 0; uu[8] = o.axis || 0; uu[9] = o.k || 0; uu[10] = o.pw || 1; uu[11] = o.ph || 1;
-    uf[12] = mref[0]; uf[13] = mref[1]; uf[14] = nwh;
+    uf[12] = mref[0]; uf[13] = mref[1]; uf[14] = nwh; uf[15] = o.nup || 0;
     dev.queue.writeBuffer(buf.uni, 0, uni);
   }
   // smoke rake + switch, shared by the smoke pass, the streamlines and both views
