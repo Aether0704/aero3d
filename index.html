@@ -138,6 +138,7 @@ body.sim #hud{display:flex}
           <div class="row"><span>File units</span><select id="units"><option value="0.001">mm</option><option value="0.01">cm</option><option value="1">m</option><option value="0.0254">inch</option></select></div>
           <div class="row"><span>Tunnel length</span><span class="ctl"><input type="number" id="tl" value="5" min="2" step="0.5"><span class="unit">× size</span></span></div>
           <div class="row"><span>Grid</span><select id="grid"><option value="draft">Draft · 720 × 300</option><option value="normal" selected>Normal · 960 × 400</option><option value="fine">Fine · 1440 × 600 (slower)</option><option value="ultra">Ultra · 1920 × 800 (slowest)</option></select></div>
+          <div class="row only3"><span>Refine near part</span><input type="checkbox" class="switch" id="refine" title="A block around the part with cells half the size, from 0.3 part heights ahead to half a part length behind. Forces come from it. About 2 to 3 times slower and more GPU memory."></div>
           <div class="row"><span>Max blockage</span><span class="ctl"><input type="number" id="blk" value="10" min="2" max="40" step="1"><span class="unit">%</span></span></div>
           <div class="row"><span>Reference length</span><select id="ref"><option value="auto">Auto</option><option value="height">Frontal height</option><option value="chord">Chord (length)</option></select></div>
           <div class="note">Air at 20 °C, 1 atm. Max blockage = part height ÷ tunnel height; real tunnels stay under about 10%.
@@ -552,7 +553,7 @@ async function openFile(file) {
 }
 
 // ---------- project files (.aero2d): the part itself plus every setting, as JSON ----------
-const PROJ_IDS = ['plane', 'flip', 'nu', 'dens', 'units', 'tl', 'grid', 'blk', 'ref', 'smoke', 'pulse', 'wheels'];
+const PROJ_IDS = ['plane', 'flip', 'nu', 'dens', 'units', 'tl', 'grid', 'refine', 'blk', 'ref', 'smoke', 'pulse', 'wheels'];
 const toB64 = f32 => { const b = new Uint8Array(f32.buffer, f32.byteOffset, f32.byteLength); let s = ''; for (let i = 0; i < b.length; i += 32768) s += String.fromCharCode(...b.subarray(i, i + 32768)); return btoa(s); };
 const fromB64 = s => { const b = Uint8Array.from(atob(s), ch => ch.charCodeAt(0)); return new Float32Array(b.buffer); };
 $('saveProj').onclick = () => {
@@ -739,7 +740,7 @@ function buildMask3() {
   const [nx, ny, nz] = GRIDS3[$('grid').value] || GRIDS3.normal;
   if (NX !== nx || NY !== ny || NZ !== nz) { NX = nx; NY = ny; NZ = nz; N = nx * ny * nz; Sim3D.alloc(nx, ny, nz); }
   solid = new Uint8Array(N); area3 = plan3 = 1; vol3 = 0; frontH = chord = 1; partY0 = partY1 = -1;
-  if (!src?.tris) { Sim3D.setQ(new Int32Array(N).fill(-1), new Float32Array(0)); Sim3D.setMesh(new Float32Array(0)); com3 = null; wheels = []; Sim3D.setWheels(wheels); return; }
+  if (!src?.tris) { Sim3D.setQ(new Int32Array(N).fill(-1), new Float32Array(0)); Sim3D.setMesh(new Float32Array(0)); com3 = null; wheels = []; Sim3D.setWheels(wheels); Sim3D.refine(null); return; }
   const M = MAP3[planeOf()] || MAP3.front, t = src.tris, fl = $('flip').checked ? -1 : 1, th = V.aoa * Math.PI / 180;
   const v = new Float32Array(t.length); let lo = [1e30, 1e30, 1e30], hi = [-1e30, -1e30, -1e30];
   for (let i = 0; i < t.length; i += 3) { const q = M(t[i], t[i + 1], t[i + 2]); q[0] *= fl; for (let k = 0; k < 3; k++) { v[i + k] = q[k]; lo[k] = Math.min(lo[k], q[k]); hi[k] = Math.max(hi[k], q[k]); } }
@@ -802,6 +803,7 @@ function buildMask3() {
   }
   Sim3D.setWheels(wheels);
   const q = wallQ3(v, solid, nx, ny, nz); Sim3D.setQ(q.qidx, q.qbuf);
+  fine3(v, nx, ny, nz);
   const m = new Float32Array(v.length * 2);   // mesh for the 3D view: position + face normal per vertex
   for (let t = 0; t < v.length; t += 9) {
     const ax = v[t + 3] - v[t], ay = v[t + 4] - v[t + 1], az = v[t + 5] - v[t + 2], bx = v[t + 6] - v[t], by = v[t + 7] - v[t + 1], bz = v[t + 8] - v[t + 2];
@@ -811,6 +813,45 @@ function buildMask3() {
   Sim3D.setMesh(m);
 }
 let partZ0 = -1, partZ1 = -1, partX0 = -1, partX1 = -1, com3 = null, mesh3 = null;
+// Refine near part (3D setting): the part in a block 2x finer each way (sim3d.js refine), reaching 0.3 part heights ahead,
+// above and to the sides, and half a part length behind. Its own voxels and wall distances from the same STL (v, in coarse
+// cells), the same grip and sealed-pocket rules. The force comes from it, so the frontal and plan areas do too.
+function fine3(v, nx, ny, nz) {
+  if (!$('refine').checked || partX0 < 0) return Sim3D.refine(null);
+  const m = Math.max(3, Math.ceil(.3 * frontH)), mb = Math.max(3, Math.ceil(.5 * lenX()));
+  const lo = [Math.max(2, partX0 - m), partY0 - m, partZ0 - m], hi = [Math.min(nx - 2, partX1 + 1 + mb), partY1 + 1 + m, partZ1 + 1 + m];
+  [ny, nz].forEach((n, j) => { if (lo[j + 1] <= 1) lo[j + 1] = 0; if (hi[j + 1] >= n - 1) hi[j + 1] = n; });   // a cell from a tunnel wall: to the wall
+  const [fx, fy, fz] = hi.map((h, k) => 2 * (h - lo[k])), F = fx * fy * fz, I = (x, y, z) => x + fx * (y + fy * z);
+  const fv = new Float32Array(v.length); for (let i = 0; i < v.length; i++) fv[i] = (v[i] - lo[i % 3]) * 2;
+  const fs = voxelize3(fv, fx, fy, fz);
+  if (pos === 'floor' && lo[1] === 0 || pos === 'roof' && hi[1] === ny) for (let z = 0; z < fz; z++) for (let x = 0; x < fx; x++) {   // grip: 2 coarse cells = 4 fine
+    if (pos === 'floor') { let y = 0; while (y < fy && !fs[I(x, y, z)]) y++; if (y < fy && y <= 4) for (let k = 0; k < y; k++) fs[I(x, k, z)] = 1; }
+    else { let y = fy - 1; while (y >= 0 && !fs[I(x, y, z)]) y--; if (y >= 0 && fy - 1 - y <= 4) for (let k = fy - 1; k > y; k--) fs[I(x, k, z)] = 1; }
+  }
+  // sealed pockets -> 2: flood from the block's faces that are open tunnel air (not the floor, roof or tunnel sides)
+  const seen = new Uint8Array(F), st = new Int32Array(F), NB = [], open = [[lo[0] > 0, hi[0] < nx], [lo[1] > 0, hi[1] < ny], [lo[2] > 0, hi[2] < nz]], fd = [fx, fy, fz];
+  for (let dz = -1; dz <= 1; dz++) for (let dy = -1; dy <= 1; dy++) for (let dx = -1; dx <= 1; dx++) if ((dx || dy || dz) && Math.abs(dx) + Math.abs(dy) + Math.abs(dz) < 3) NB.push(dx, dy, dz, dx + fx * (dy + fy * dz));
+  let sp = 0;
+  for (let z = 0; z < fz; z++) for (let y = 0; y < fy; y++) for (let x = 0; x < fx; x++) {
+    const k = I(x, y, z); if (fs[k] || ![x, y, z].some((p, a) => (p === 0 && open[a][0]) || (p === fd[a] - 1 && open[a][1]))) continue;
+    seen[k] = 1; st[sp++] = k;
+  }
+  while (sp) {
+    const k = st[--sp], x = k % fx, y = ((k / fx) | 0) % fy, z = (k / (fx * fy)) | 0;
+    for (let j = 0; j < NB.length; j += 4) {
+      const X = x + NB[j], Y = y + NB[j + 1], Z = z + NB[j + 2]; if (X < 0 || X >= fx || Y < 0 || Y >= fy || Z < 0 || Z >= fz) continue;
+      const q = k + NB[j + 3]; if (!seen[q] && !fs[q]) { seen[q] = 1; st[sp++] = q; }
+    }
+  }
+  const fa = new Uint8Array(fy * fz), pa = new Uint8Array(fx * fz);
+  for (let z = 0; z < fz; z++) for (let y = 0; y < fy; y++) for (let x = 0; x < fx; x++) {
+    const k = I(x, y, z); if (!seen[k] && !fs[k]) fs[k] = 2;
+    if (fs[k] === 1) { fa[y + fy * z] = 1; pa[x + fx * z] = 1; }
+  }
+  area3 = Math.max(1, fa.reduce((a, b) => a + b, 0) / 4); plan3 = Math.max(1, pa.reduce((a, b) => a + b, 0) / 4);   // in coarse cells²
+  const q = wallQ3(fv, fs, fx, fy, fz);
+  Sim3D.refine({ o: lo, d: [fx, fy, fz], mask: fs, qidx: q.qidx, qbuf: q.qbuf, cmask: solid });
+}
 // Curved walls: for every air cell next to the part, where along each link to a solid cell the STL surface really is
 // (q = 0-1 of the link). Triangles are binned by cell, then each link is tested against the bins it passes through.
 const E3 = [[0, 0, 0], [1, 0, 0], [-1, 0, 0], [0, 1, 0], [0, -1, 0], [0, 0, 1], [0, 0, -1], [1, 1, 0], [-1, -1, 0], [1, -1, 0], [-1, 1, 0],
@@ -1326,6 +1367,7 @@ $('ref').onchange = () => stats();
 $('nu').onchange = () => clearHistory(0.5);
 $('blk').onchange = reset;
 $('grid').onchange = () => { if (DIM === 2) allocGrid($('grid').value); else ms3 = Infinity; reset(); };   // 3D re-allocates inside reset
+$('refine').onchange = () => { if (DIM === 3) { ms3 = Infinity; reset(); } };   // a step costs more: time it again at the next Start
 
 $('file').onchange = e => { const file = e.target.files[0]; e.target.value = ''; if (file) openFile(file); }; // reset so the same re-exported file loads again
 const drop = $('drop');
