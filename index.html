@@ -723,7 +723,9 @@ function meshBodies(t, P) {
 // part centre along the 3D tunnel (fraction of its length). 0.3 left the sphere 2.5 D behind the fixed inlet (+2% Cd).
 // Known 3D limit: stair-step (voxel) walls read Cd high, +7% at Re 20 and +13% at Re 100 on the check sphere; curved-wall
 // bounce-back is the fix. Not walls or resolution: D 16-30 cells and width ratio 0.14-0.31 all gave Cd 1.22-1.25.
-const X3C = 0.35;
+// A part on the floor sits further back (0.45): its 3 x length tunnel left only half a length of air ahead of the nose,
+// and the Ahmed body read Cd 0.58 there vs 0.53 at 0.45 and 0.515 in a 5 x length Ultra tunnel (same cells per metre).
+const X3C = () => pos === 'floor' ? 0.45 : 0.35;
 const MAP3 = { right: (x, y, z) => [-z, y, x], front: (x, y, z) => [x, y, z], top: (x, y, z) => [x, -z, y] };   // -> [flow, up, depth]
 function sphereTris(r, nu = 48, nv = 24) {   // closed UV sphere, for the 3D accuracy check
   const P = (i, j) => { const th = Math.PI * j / nv, ph = 2 * Math.PI * i / nu; return [r * Math.sin(th) * Math.cos(ph), r * Math.cos(th), r * Math.sin(th) * Math.sin(ph)]; }, t = [];
@@ -750,7 +752,7 @@ function buildMask3() {
   const s = Math.min(nx / num('tl') / L2, 0.45 * ny / eh, 0.45 * nz / ew, Math.sqrt(blk * ny * nz / (eh * ew)));
   Lc = s * L2;
   const oy = pos === 'floor' ? -lo[1] * s + 1e-3 : pos === 'roof' ? ny - hi[1] * s - 1e-3 : ny / 2 - (lo[1] + hi[1]) / 2 * s;
-  for (let i = 0; i < v.length; i += 3) { v[i] = v[i] * s + nx * X3C; v[i + 1] = v[i + 1] * s + oy; v[i + 2] = v[i + 2] * s + nz / 2; }
+  for (let i = 0; i < v.length; i += 3) { v[i] = v[i] * s + nx * X3C(); v[i + 1] = v[i + 1] * s + oy; v[i + 2] = v[i + 2] * s + nz / 2; }
   solid = voxelize3(v, nx, ny, nz);
   const I = (x, y, z) => x + nx * (y + ny * z);
   // centre of mass of the part itself (before the floor/roof fill), for the 3D view's orbit
