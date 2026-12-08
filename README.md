@@ -43,6 +43,7 @@ npm run dist       # build dist\Aero3D-Setup-<version>.exe
 | `sim3d.js` | the 3D solver (WebGPU compute shaders) |
 | `main.js`, `preload.js` | Electron window, resource monitor, SolidWorks bridge |
 | `Convert SolidWorks to STL.vbs` | exports SolidWorks parts to STL through the installed SolidWorks |
+| `docs/wind-tunnel-explainer/index.html` | standalone 3D page explaining how a wind tunnel works (open in a browser) |
 
 ## License
 
