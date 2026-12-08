@@ -270,12 +270,13 @@ function parseSTL(buf) {
     if (84 + n * 50 === buf.byteLength) {
       const t = new Float32Array(n * 9);
       for (let i = 0; i < n; i++) for (let j = 0; j < 9; j++) t[i * 9 + j] = dv.getFloat32(84 + i * 50 + 12 + j * 4, true);
+      if (!n || t.some(v => !isFinite(v))) throw new Error('Not a valid STL file');   // one NaN vertex made an empty tunnel read Cd 0
       return t;
     }
   }
   const txt = new TextDecoder().decode(buf);
   const v = [...txt.matchAll(/vertex\s+(\S+)\s+(\S+)\s+(\S+)/g)].flatMap(m => [+m[1], +m[2], +m[3]]);
-  if (!v.length || v.some(isNaN)) throw new Error('Not a valid STL file');
+  if (!v.length || v.some(x => !isFinite(x))) throw new Error('Not a valid STL file');
   return new Float32Array(v);
 }
 
@@ -294,7 +295,7 @@ function parseDXF(text) {
   const get = (e, c, d = 0) => { const p = e.g.find(q => q[0] === c); return p ? +p[1] : d; };
   const all = (e, c) => e.g.filter(q => q[0] === c).map(q => +q[1]);
   const arc = (cx, cy, r, a0, a1) => {
-    if (a1 <= a0) a1 += 2 * Math.PI;
+    let d = (a1 - a0) % (2 * Math.PI); if (d <= 0) d += 2 * Math.PI; a1 = a0 + d;   // at most one turn: an end angle of 1e9 made 3e8 points
     const n = Math.max(8, Math.ceil((a1 - a0) / 0.05)), o = [];
     for (let k = 0; k <= n; k++) { const a = a0 + (a1 - a0) * k / n; o.push(cx + r * Math.cos(a), cy + r * Math.sin(a)); }
     return o;
@@ -321,7 +322,7 @@ function parseDXF(text) {
     else if (e.type === 'ARC') curves.push(ocs(e, arc(get(e, 10), get(e, 20), get(e, 40), get(e, 50) * D, get(e, 51) * D)));
     else if (e.type === 'ELLIPSE') {
       const cx = get(e, 10), cy = get(e, 20), mx = get(e, 11), my = get(e, 21), ra = get(e, 40, 1);
-      let t0 = get(e, 41), t1 = get(e, 42, 2 * Math.PI); if (t1 <= t0) t1 += 2 * Math.PI;
+      let t0 = get(e, 41), t1 = get(e, 42, 2 * Math.PI), d = (t1 - t0) % (2 * Math.PI); if (d <= 0) d += 2 * Math.PI; t1 = t0 + d;
       const o = [], n = Math.max(16, Math.ceil((t1 - t0) / 0.05));
       for (let j = 0; j <= n; j++) { const t = t0 + (t1 - t0) * j / n, c = Math.cos(t), s = Math.sin(t); o.push(cx + mx * c - my * ra * s, cy + my * c + mx * ra * s); }
       curves.push(ocs(e, o));
@@ -411,7 +412,7 @@ function project() {
   if (src?.kind === 'sample') polys = naca2412();
   else if (src?.kind === 'cyl') polys = [Array.from({ length: 128 }, (_, i) => [0.005 * Math.cos(i * Math.PI / 64), 0.005 * Math.sin(i * Math.PI / 64)]).flat()];   // D = 10 mm
   else if (src?.kind === 'dxf') polys = src.loops;
-  else if (src?.kind === 'stl' && cut === 'sec') polys = section(src.tris, $('plane').value, V.depth / 100);
+  else if (src?.kind === 'stl' && cut === 'sec' && DIM === 2) polys = section(src.tris, $('plane').value, V.depth / 100);
   else if (src?.tris) {   // STL, SolidWorks, or the 3D check sphere: silhouette
     const P = PROJ[planeOf()], t = src.tris; polyTris = true;
     for (let i = 0; i < t.length; i += 9) {
@@ -521,7 +522,7 @@ function geometryChanged() {
   $('start').disabled = $('saveProj').disabled = !bb; $('empty').style.display = bb ? 'none' : ''; $('plane').disabled = src?.kind !== 'stl';
   document.querySelectorAll('.stlOnly').forEach(e => e.style.display = src?.kind === 'stl' && (cut === 'sec' || !e.classList.contains('secOnly')) ? '' : 'none');
   if (src?.label) { $('info').textContent = src.label; $('info').classList.remove('err'); }
-  if (src?.kind === 'stl' && cut === 'sec' && !bb) { $('info').textContent = `The cut at ${V.depth}% misses the part: move Cut depth.`; $('info').classList.add('err'); }
+  if (src?.kind === 'stl' && cut === 'sec' && DIM === 2 && !bb) { $('info').textContent = `The cut at ${V.depth}% misses the part: move Cut depth.`; $('info').classList.add('err'); }
 }
 async function openFile(file) {
   const ext = file.name.split('.').pop().toLowerCase(), info = $('info');
@@ -563,7 +564,8 @@ $('saveProj').onclick = () => {
 async function loadProject(p, name) {
   tlBeforeCar = null;   // the project's own Tunnel length wins over one kept from the sample car
   if (p?.app !== 'aero2d' || !p.src) throw new Error(`${name} is not an Aero 3D project`);
-  for (const [id, v] of Object.entries(p.inputs || {})) if ($(id)) $(id).type === 'checkbox' ? ($(id).checked = v) : ($(id).value = v);
+  const inputs = () => { for (const [id, v] of Object.entries(p.inputs || {})) if ($(id)) $(id).type === 'checkbox' ? ($(id).checked = v) : ($(id).value = v); };
+  inputs();
   if (!(await setDim(p.dim || 2))) return; if (DIM === 2) allocGrid($('grid').value); $('smoke').onchange();
   src = p.src.tris ? { kind: p.src.kind, tris: fromB64(p.src.tris) } : SAMPLES[p.src.kind] ? SAMPLES[p.src.kind]() : { ...p.src };
   src.label = p.label || name;
@@ -571,6 +573,7 @@ async function loadProject(p, name) {
   cut = mark('cutSeg', p.cut || 'sil'); band = mark('bandSeg', p.band || 'full'); pos = mark('posSeg', p.pos || 'mid');
   Object.assign(V, p.V || {}); geometryChanged();
   for (const [k, v] of Object.entries(p.V || {})) if ($(k)) setPair(k, v);   // after geometryChanged, which auto-sizes
+  inputs(); tlBeforeCar = windBeforeCyl = null;   // again: geometryChanged sets the sample car's tunnel and a check's reference
   reset(); $('info').textContent = `${name} · ${src.label}`;
 }
 
@@ -856,8 +859,10 @@ function rake3() {
 function reset3() {
   $('msg').textContent = ''; buildMask3();
   if (src && !src.tris) $('msg').textContent = '3D needs a 3D part: an STL or SolidWorks file (DXF and the 2D samples are flat).';
-  Sim3D.reset(solid, ULAT); FxA = FyA = MzA = 0; it = 0; tAir = 0; clearHistory(); wheelMsg();
+  restart3(); wheelMsg();
 }
+// fresh air on the same cells: anything that changes the part or the grid calls reset3, which rebuilds them first
+function restart3() { Sim3D.reset(solid, ULAT); FxA = FyA = MzA = 0; it = 0; tAir = 0; clearHistory(); }
 const LUT3 = () => { const a = new Float32Array(512 * 4); [lut(STOPS.seq), lut(STOPS.div)].forEach((t, r) => { for (let i = 0; i < 256; i++) { for (let k = 0; k < 3; k++) a[(r * 256 + i) * 4 + k] = t[i * 3 + k] / 255; a[(r * 256 + i) * 4 + 3] = 1; } }); return a; };
 let sliceAxis = 3, ms3 = Infinity, spf3 = 4, drawMs = 0;   // sliceAxis 3 = the orbit 3D view
 const CAM0 = { yaw: Math.PI - 0.75, pitch: 0.55, zoom: 1 }, cam3 = { ...CAM0 };
@@ -1246,7 +1251,7 @@ function stats() {
     $('hSt').textContent = isFinite(A.st) ? A.st.toFixed(3) : '–';
     $('hD').textContent = fmt(A.cd * qP * L) + ' ' + forceUnit(); $('hL').textContent = fmt(A.cl * qP * L) + ' ' + forceUnit();
   } else {
-    const wait = Math.max(0, avgFrom - tAir) / Math.max(1e-12, spf * (1000 / TICK_MS) * stepSec());   // real seconds until averaging starts
+    const wait = Math.max(0, avgFrom - tAir) / Math.max(1e-12, (DIM === 3 ? spf3 : spf) * (1000 / TICK_MS) * stepSec());   // real seconds until averaging starts
     $('hCd').textContent = `${live.cd.toFixed(3)} · settling ${Math.ceil(wait)} s`; $('hCl').textContent = live.cl.toFixed(3); $('hSt').textContent = '–';
     $('hD').textContent = fmt(live.cd * qP * L) + ' ' + forceUnit(); $('hL').textContent = fmt(live.cl * qP * L) + ' ' + forceUnit();
   }
@@ -1632,7 +1637,7 @@ function xOpts() {
 }
 const round8 = v => Math.max(DYE_EVERY, Math.round(v / DYE_EVERY) * DYE_EVERY);
 function xSteps(o) {   // solver steps per video frame
-  if (o.mode === 'screen') return round8(spf * (1000 / TICK_MS) / o.fps);   // live steps per second spread over the frames
+  if (o.mode === 'screen') return round8((DIM === 3 ? spf3 : spf) * (1000 / TICK_MS) / o.fps);   // live steps per second spread over the frames
   if (o.mode === 'real') return round8(1 / o.fps / stepSec());
   return +$('xSpf').value * STEPS;
 }
@@ -1689,18 +1694,18 @@ async function exportRun() {
   mr.start(); mr.pause();
   // the solver is slower than real time, so the recorder is paused while each frame computes and runs exactly 1/fps per frame.
   // shortcut: frame length follows setTimeout accuracy (~±4 ms). Upgrade: WebCodecs + a muxer for exact timestamps.
-  const n = o.len * o.fps, steps = o.steps, t0 = performance.now(); let i = 0, diverged = false, recMs = 0;
+  const n = o.len * o.fps, steps = o.steps, t0 = performance.now(); let i = 0, diverged = false, recMs = 0, gpuErr = '';
   for (; i < n && !rec.cancel; i++) {
     // big frames (real time can be ~36,000 steps) run in chunks with load-cap rests, so the window stays responsive
     let left = steps, busy = 0;
     while (left > 0 && !rec.cancel) {
       const tc = performance.now(), k = Math.min(512, left);
-      if (DIM === 3 && !(await adv3(k))) { await sleep(5); continue; }   // solver busy: retry, nothing ran
+      if (DIM === 3 && !(await adv3(k))) { if ((gpuErr = Sim3D.err)) break; await sleep(5); continue; }   // solver busy: retry; a GPU error never clears
       if (DIM !== 3) advance(k); left -= k; busy = performance.now() - tc;
       if (left > 0) await sleep(busy * (1 / LOAD - 1));
     }
     if (!isFinite(FxA)) { diverged = true; break; }
-    if (rec.cancel) break;
+    if (rec.cancel || gpuErr) break;
     const tc = performance.now();
     stats(); if (DIM === 3) await render3(); else render(); compose(c, o);
     busy += performance.now() - tc;
@@ -1717,6 +1722,7 @@ async function exportRun() {
   const cancelled = rec.cancel; rec = null;
   $('expGo').disabled = false; $('expCancel').hidden = true; $('expClose').disabled = false;
   if (diverged) { reset(); return xMsg(`Solver diverged at frame ${i + 1}; nothing saved. Lower Wind or raise Tunnel length.`, true); }
+  if (gpuErr) return xMsg(`3D stopped at frame ${i + 1}; nothing saved. ${gpuErr}`, true);
   if (cancelled) return xMsg('Cancelled.');
   download(new Blob(parts, { type: mr.mimeType }), o.fmt);
   xMsg('Saved to your Downloads folder.');
@@ -1737,7 +1743,7 @@ $('expCancel').onclick = () => rec && (rec.cancel = true);
 $('start').onclick = () => {
   mode = 'sim'; paused = false; $('pause').textContent = 'Pause';
   document.body.classList.add('sim'); $('simbar').insertBefore($('params'), $('viewSeg')); reset(); setLegend(); stackPanels();
-  if (DIM === 3) { if (!isFinite(ms3)) { paused = true; calibrate3().then(() => { Sim3D.reset(solid, ULAT); FxA = FyA = MzA = 0; it = 0; tAir = 0; clearHistory(); paused = false; }); } }
+  if (DIM === 3) { if (!isFinite(ms3)) { paused = true; calibrate3().then(() => { restart3(); paused = false; }); } }
   else if (!isFinite(msPerStep)) { calibrate(); reset(); }   // warm-up steps are thrown away
 };
 // ---------- 2D / 3D switch ----------
@@ -1774,7 +1780,7 @@ $('back').onclick = () => {
   mode = 'setup'; document.body.classList.remove('sim'); $('flowSec').append($('params')); reset();
 };
 $('pause').onclick = () => { paused = !paused; $('pause').textContent = paused ? 'Run' : 'Pause'; };
-$('reset').onclick = () => { reset(); paused = false; $('pause').textContent = 'Pause'; };
+$('reset').onclick = () => { DIM === 3 && NX ? restart3() : reset(); paused = false; $('pause').textContent = 'Pause'; };   // 3D: no re-voxelizing (seconds on Ultra)
 
 // self-checks: binary + ASCII STL give the same triangle; DXF square with a circular hole gives 2 loops
 (() => {

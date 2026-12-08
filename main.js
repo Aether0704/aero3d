@@ -55,6 +55,8 @@ app.whenReady().then(() => {
     // keep the solver at full pace when the window is minimized or behind other windows
     webPreferences: { backgroundThrottling: false, preload: path.join(__dirname, 'preload.js') },
   });
+  // saves go straight to Downloads, as the app says: with no save path Electron asks, and Cancel lost a finished video
+  win.webContents.session.on('will-download', (_e, item) => item.setSavePath(path.join(app.getPath('downloads'), item.getFilename())));
   win.loadFile(path.join(__dirname, 'index.html'));
   win.webContents.setWindowOpenHandler(({ url }) => { if (/^https:\/\//i.test(url)) shell.openExternal(url); return { action: 'deny' }; });
   watchGpu();
