@@ -78,10 +78,13 @@ fn main(@builtin(global_invocation_id) g: vec3<u32>, @builtin(local_invocation_i
           us = mix(omw[u32(r0)].yzw, us, .02);   // eased in over ~50 steps: set from this step's speed it pumped air along the wall
         }
       }
+      // floor row: the road moves at U but its pressure floats (the cell's own density). Pinned at 1 like the far walls,
+      // it held the gap under a floor part at free-stream pressure (Ahmed Cd 0.380 -> 0.357, all from the base)
+      var rl = 1.; if (y == 0) { rl = 0.; for (var i = 0u; i < 19u; i++) { rl += fin[i * p.n + c]; } }
       for (var i = 0u; i < 19u; i++) {
         let q = vec3<i32>(x, y, z) - E[i];
         if (q.x < 0 || q.y < 0 || q.y >= i32(p.ny) || q.z < 0 || q.z >= i32(p.nz)) {
-          f[i] = feq(i, 1., vec3<f32>(p.U, 0., 0.));                                   // inlet + side walls: free stream
+          f[i] = feq(i, select(1., rl, q.y < 0 && q.x >= 0), vec3<f32>(p.U, 0., 0.));   // inlet + side walls: free stream
         } else if (q.x >= i32(p.nx)) {
           f[i] = fin[i * p.n + cell(p.nx - 1u, u32(q.y), u32(q.z))];                     // zero-gradient outlet
         } else {
