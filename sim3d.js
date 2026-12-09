@@ -17,6 +17,7 @@ fn feq(i: u32, r: f32, u: vec3<f32>) -> f32 { let eu = dot(vec3<f32>(E[i]), u); 
 fn cell(x: u32, y: u32, z: u32) -> u32 { return x + p.nx * (y + p.ny * z); }
 `;
   // one solver step for every cell; also sums this workgroup's force on the part into part[wg]
+  const M_LINE = '      M = (f32(x) + .5 - p.mx) * F.y - (f32(y) + .5 - p.my) * F.x;   // pitching moment about z (cell centre as the lever)\n';
   const STEP = COMMON + /* wgsl */`
 @group(0) @binding(1) var<storage, read> fin: array<f32>;
 @group(0) @binding(2) var<storage, read_write> fout: array<f32>;
@@ -149,8 +150,14 @@ fn main(@builtin(global_invocation_id) g: vec3<u32>, @builtin(num_workgroups) nw
   // own tau (viscosity + Smagorinsky). That is Dupuis & Chopard's (tau_f - 1) / (2 (tau_c - 1)) rescaling of the
   // non-equilibrium part, with the LES in tau. Every line below is transcribed from tools/refine-check.mjs (sigma, post,
   // ghost, restrict, flux, corr), which checks it on the CPU: run node tools/refine-check.mjs after changing either.
-  const STEPF = STEP.replace('} else {\n      let x = i32(c % p.nx);', '} else if (mask[c] != 3u) {\n      let x = i32(c % p.nx);');
-  if (STEPF === STEP) throw new Error('sim3d: STEPF patch did not apply');
+  // the force box (setUniF): a block with a sub-block leaves out the walls the sub-block counts
+  const STEPF = STEP.replace('} else {\n      let x = i32(c % p.nx);', '} else if (mask[c] != 3u) {\n      let x = i32(c % p.nx);')
+    .replace(`${M_LINE}`, `${M_LINE}      if (p.ph != 0u) {
+        let lo = vec3<i32>(vec3<u32>(p.axis, p.k, p.pw) & vec3<u32>(65535u)); let hi = vec3<i32>(vec3<u32>(p.axis, p.k, p.pw) >> vec3<u32>(16u));
+        let v = vec3<i32>(x, y, z); if ((all(v >= lo) && all(v < hi)) != (p.ph == 1u)) { F = vec3<f32>(0.); M = 0.; }
+      }
+`);
+  if (!STEPF.includes('mask[c] != 3u') || !STEPF.includes('p.ph != 0u')) throw new Error('sim3d: STEPF patch did not apply');
   const IFACE = COMMON.slice(COMMON.indexOf('const E'), COMMON.indexOf('fn cell')) + /* wgsl */`
 struct RF { cn: vec4<u32>, fd: vec4<u32>, o: vec4<i32>, lo: vec4<i32>, hi: vec4<i32>, t: vec4<f32> };   // see setUniF
 @group(0) @binding(0) var<uniform> q: RF;
@@ -694,38 +701,62 @@ struct LO { @builtin(position) pos: vec4<f32>, @location(0) col: vec3<f32> };
   }
   // ---- Refine near part (see IFACE) ----
   // o: null (off: everything as without it) or { o: block origin [x, y, z] in coarse cells, d: fine size [nx, ny, nz] (even),
-  // mask: fine Uint8Array (0 air, 1 solid, 2 sealed hole), qidx, qbuf: wallQ3 on the fine grid, cmask: the coarse mask }.
-  // Ghost cells: the block's outer fine layer on faces inside the tunnel; a face on the tunnel's own boundary pulls free
-  // stream as the coarse grid does there. The block must stay 2 cells clear of the inlet and outlet.
+  // mask: fine Uint8Array (0 air, 1 solid, 2 sealed hole), qidx, qbuf: wallQ3 on the fine grid, cmask: the coarse mask,
+  // sub: optional, a second block of the same form nested in this one, 2x finer again (its o in this block's cells, its
+  // cmask this block's mask) }. Two levels at most.
+  // Ghost cells: a block's outer layer on faces inside its parent; a face on the tunnel's own boundary pulls free stream as
+  // the coarse grid does there. A block stays 2 parent cells clear of its parent's ghost faces (and of the inlet and outlet).
+  // A block may cut through the part (the nose block does): its outer layer stays solid where the part is.
+  // Force: a block with a sub-block leaves out the cells of the sub-block's inner region R, the sub-block counts only those,
+  // so no wall is counted twice.
   let fine = null, fineErr = '', whl = [], fineN = 0;
   function refine(o) {
-    const an = ++fineN, old = fine, n = o ? o.d[0] * o.d[1] * o.d[2] : 0, keep = old && old.n === n;   // same size (a Reset): keep the big buffers
-    if (old) for (const [k, b] of Object.entries(old.buf)) if (!keep || (k !== 'fA' && k !== 'fB')) b.destroy();
+    const an = ++fineN, lv = [], olds = [fine, fine?.sub];
+    for (let p = o; p; p = p.sub) lv.push(p);
+    if (lv.length > 2) throw new Error('sim3d.refine: two levels at most');
+    const n = lv.map(L => L.d[0] * L.d[1] * L.d[2]), lim = dev.limits.maxStorageBufferBindingSize;
+    const big = n.findIndex(v => 19 * v * 4 > lim), ok = o && !sizeErr && big < 0;
+    // same size (a Reset): keep the big buffers
+    const kept = olds.map((old, k) => ok && old && old.n === n[k] ? { fA: old.buf.fA, fB: old.buf.fB } : null);
+    olds.forEach((old, k) => { if (old) for (const [key, b] of Object.entries(old.buf)) if (!kept[k] || (key !== 'fA' && key !== 'fB')) b.destroy(); });
     fine = null; fineErr = '';
-    if (!o || sizeErr) { if (keep) { old.buf.fA.destroy(); old.buf.fB.destroy(); } return; }
-    const lim = dev.limits.maxStorageBufferBindingSize;
-    if (19 * n * 4 > lim) {
-      if (keep) { old.buf.fA.destroy(); old.buf.fB.destroy(); }
-      fineErr = `The refined block needs ${Math.ceil(19 * n * 4 / 2 ** 20)} MB per buffer; this GPU allows ${Math.floor(lim / 2 ** 20)} MB. Turn off Refine near part, or use a coarser grid.`;
+    if (!o || sizeErr) return;
+    if (big >= 0) {
+      fineErr = `The ${big ? 'nose block (4x)' : 'refined block'} needs ${Math.ceil(19 * n[big] * 4 / 2 ** 20)} MB per buffer; this GPU allows ${Math.floor(lim / 2 ** 20)} MB. Turn off ${big ? '4x at the nose' : 'Refine near part'}, or use a coarser grid.`;
       return;
     }
     if (!pipe.stepF) { const comp = code => dev.createComputePipeline({ layout: 'auto', compute: { module: dev.createShaderModule({ code }), entryPoint: 'main' } });
       pipe.stepF = comp(STEPF); pipe.ghost = comp(GHOST); pipe.restr = comp(RESTR); pipe.flux = comp(FLUX); pipe.corr = comp(CORR); }
-    const [fx, fy, fz] = o.d, cn = dims, bo = o.o, bd = o.d.map(v => v / 2);
+    dev.pushErrorScope('out-of-memory');
+    let P = { dims, f: [buf.f0, buf.f1], mask: buf.mask, org: [0, 0, 0], s: 1 }, prev = null;
+    lv.forEach((L, k) => {
+      const R = block(P, L, n[k], kept[k]);
+      if (prev) prev.sub = R; else fine = R;
+      prev = R; P = { dims: L.d, f: [R.buf.fA, R.buf.fB], mask: R.buf.mask, org: R.org, s: R.s };
+    });
+    const S = fine.sub;   // force boxes (see above): [lo, hi) in each block's own cells
+    fine.box = S ? [S.lo, S.hi, 2] : null;
+    if (S) S.box = [S.lo.map((v, k) => 2 * (v - S.o[k])), S.hi.map((v, k) => 2 * (v - S.o[k])), 1];
+    wheelsF();
+    dev.popErrorScope().then(er => { if (er && an === fineN) fineErr = 'Not enough GPU memory for the refined block. Turn off Refine near part (or 4x at the nose), or use a coarser grid.'; });
+  }
+  // one block in parent P ({ dims, f: [two population buffers], mask buffer, org: origin in coarse cells, s: cells per coarse cell })
+  function block(P, o, n, kept) {
+    const [fx, fy, fz] = o.d, cn = P.dims, bo = o.o, bd = o.d.map(v => v / 2);
     const lo = bo.map(v => v > 0 ? v + 1 : v), hi = bo.map((v, k) => v + bd[k] < cn[k] ? v + bd[k] - 1 : v + bd[k]);   // R
     const mask = Uint32Array.from(o.mask), gl = [], ol = [], gh = (v, k) => (v === 0 && bo[k] > 0) || (v === o.d[k] - 1 && bo[k] + bd[k] < cn[k]);
-    for (let z = 0, c = 0; z < fz; z++) for (let y = 0; y < fy; y++) for (let x = 0; x < fx; x++, c++) if (gh(x, 0) || gh(y, 1) || gh(z, 2)) { mask[c] = 3; gl.push(c); }
+    for (let z = 0, c = 0; z < fz; z++) for (let y = 0; y < fy; y++) for (let x = 0; x < fx; x++, c++) if ((gh(x, 0) || gh(y, 1) || gh(z, 2)) && mask[c] !== 1) { mask[c] = 3; gl.push(c); }
     for (let z = bo[2]; z < bo[2] + bd[2]; z++) for (let y = bo[1]; y < bo[1] + bd[1]; y++) for (let x = bo[0]; x < bo[0] + bd[0]; x++) {
       const c = x + cn[0] * (y + cn[1] * z);
       if (!(x >= lo[0] && x < hi[0] && y >= lo[1] && y < hi[1] && z >= lo[2] && z < hi[2]) && o.cmask[c] !== 1) ol.push(c);
     }
     const grp = k => { const g = Math.max(1, Math.ceil(k / WG)), x = Math.min(g, 32768); return [x, Math.ceil(g / x)]; };
-    const R = { n, o: bo, d: o.d, nw: grp(n), gg: grp(gl.length), og: grp(ol.length), rg: grp((hi[0] - lo[0]) * (hi[1] - lo[1]) * (hi[2] - lo[2])), buf: {} };
+    const R = { n, o: bo, d: o.d, lo, hi, s: P.s * 2, org: P.org.map((v, k) => v + bo[k] / P.s), sub: null, box: null,
+      nw: grp(n), gg: grp(gl.length), og: grp(ol.length), rg: grp((hi[0] - lo[0]) * (hi[1] - lo[1]) * (hi[2] - lo[2])), buf: {} };
     R.pb = R.nw[0] * R.nw[1] * 16;
     const U = GPUBufferUsage, b = R.buf;
     const put = (a, min = 16) => { const x = dev.createBuffer({ size: Math.max(min, a.byteLength), usage: U.STORAGE | U.COPY_DST }); if (a.length) dev.queue.writeBuffer(x, 0, a); return x; };
-    dev.pushErrorScope('out-of-memory');
-    b.fA = keep ? old.buf.fA : dev.createBuffer({ size: 19 * n * 4, usage: U.STORAGE }); b.fB = keep ? old.buf.fB : dev.createBuffer({ size: 19 * n * 4, usage: U.STORAGE });
+    b.fA = kept ? kept.fA : dev.createBuffer({ size: 19 * n * 4, usage: U.STORAGE }); b.fB = kept ? kept.fB : dev.createBuffer({ size: 19 * n * 4, usage: U.STORAGE });
     b.mask = put(mask); b.qidx = put(o.qidx); b.qbuf = put(o.qbuf, 76);
     b.omw = dev.createBuffer({ size: Math.max(16, o.qbuf.length / 19 * 16), usage: U.STORAGE });   // zeros: no om yet
     b.gl = put(Uint32Array.from(gl)); b.ol = put(Uint32Array.from(ol)); b.flux = dev.createBuffer({ size: R.og[0] * R.og[1] * 4, usage: U.STORAGE });
@@ -733,34 +764,49 @@ struct LO { @builtin(position) pos: vec4<f32>, @location(0) col: vec3<f32> };
     b.read = dev.createBuffer({ size: 2 * R.pb, usage: U.MAP_READ | U.COPY_DST });
     b.uni = dev.createBuffer({ size: 64, usage: U.UNIFORM | U.COPY_DST }); b.wh = dev.createBuffer({ size: 256, usage: U.UNIFORM | U.COPY_DST });
     b.rf0 = dev.createBuffer({ size: 96, usage: U.UNIFORM | U.COPY_DST }); b.rf1 = dev.createBuffer({ size: 96, usage: U.UNIFORM | U.COPY_DST });
-    // RF: cn coarse size + cells, fd fine size + cells, o origin + ghost count, lo/hi R + O count / FLUX workgroups, t (setUniF)
+    // RF: cn parent size + cells, fd block size + cells, o origin + ghost count, lo/hi R + O count / FLUX workgroups, t (setUniF)
     R.rf = [0, .5].map(al => { const a = new ArrayBuffer(96), u = new Uint32Array(a), i = new Int32Array(a), f = new Float32Array(a);
       u.set([...cn, cn[0] * cn[1] * cn[2], fx, fy, fz, n]); i.set([...bo, gl.length, ...lo, ol.length, ...hi, R.og[0] * R.og[1]], 8); f[23] = al; return a; });
-    const F = [buf.f0, buf.f1];
+    const F = P.f, pm = P.mask;
     R.bg = {
       init: E('init', [[0, b.uni], [2, b.fA], [3, b.mask]]),
       step: [[b.fA, b.fB, b.partA], [b.fB, b.fA, b.partB]].map(([i, j, q]) => E('stepF', [[0, b.uni], [1, i], [2, j], [3, b.mask], [4, q], [12, b.qidx], [13, b.qbuf], [14, b.omw], [18, b.wh]])),
-      ghost: [0, 1].map(c => [0, 1].map(k => E('ghost', [[0, k ? b.rf1 : b.rf0], [1, F[c]], [2, F[c ^ 1]], [3, buf.mask], [4, k ? b.fB : b.fA], [5, b.gl]]))),
-      flux: [0, 1].map(c => E('flux', [[0, b.rf0], [1, F[c]], [2, b.fA], [3, b.fB], [4, buf.mask], [5, b.mask], [6, b.ol], [7, b.flux]])),
-      restr: [0, 1].map(c => E('restr', [[0, b.rf0], [1, b.fA], [2, b.mask], [3, buf.mask], [4, F[c ^ 1]]])),
-      corr: [0, 1].map(c => E('corr', [[0, b.rf0], [1, F[c ^ 1]], [2, buf.mask], [3, b.ol], [4, b.flux]])),
+      ghost: [0, 1].map(c => [0, 1].map(k => E('ghost', [[0, k ? b.rf1 : b.rf0], [1, F[c]], [2, F[c ^ 1]], [3, pm], [4, k ? b.fB : b.fA], [5, b.gl]]))),
+      flux: [0, 1].map(c => E('flux', [[0, b.rf0], [1, F[c]], [2, b.fA], [3, b.fB], [4, pm], [5, b.mask], [6, b.ol], [7, b.flux]])),
+      restr: [0, 1].map(c => E('restr', [[0, b.rf0], [1, b.fA], [2, b.mask], [3, pm], [4, F[c ^ 1]]])),
+      corr: [0, 1].map(c => E('corr', [[0, b.rf0], [1, F[c ^ 1]], [2, pm], [3, b.ol], [4, b.flux]])),
     };
-    fine = R; wheelsF();
-    dev.popErrorScope().then(er => { if (er && an === fineN) fineErr = 'Not enough GPU memory for the refined block. Turn off Refine near part, or use a coarser grid.'; });
+    return R;
   }
-  // the fine level's uniforms: its size, viscosity (twice, in its units: same in m^2/s), moment point, wall-model viscosity
+  // each block's uniforms: its size, viscosity (twice its parent's, in its units: same in m^2/s), moment point, wall-model
+  // viscosity, force box (P.axis / k / pw: lo | hi << 16 for x / y / z, P.ph: 1 count inside only, 2 outside only)
   function setUniF(o) {
-    const R = fine, a = new ArrayBuffer(64), u = new Uint32Array(a), f = new Float32Array(a), tc = o.tau0 || 0.6, tf = .5 + 2 * (tc - .5);
-    u.set([...R.d, R.n]); f[4] = o.U; f[5] = tf; f[6] = o.K || 0;
-    f[12] = (mref[0] - R.o[0]) * 2; f[13] = (mref[1] - R.o[1]) * 2; f[14] = nwh; f[15] = (o.nup || 0) * 2;
-    dev.queue.writeBuffer(R.buf.uni, 0, a);
-    for (const [k, rf] of R.rf.entries()) { new Float32Array(rf).set([tc, tf, o.K || 0], 20); dev.queue.writeBuffer(k ? R.buf.rf1 : R.buf.rf0, 0, rf); }
+    let tc = o.tau0 || 0.6;
+    for (let R = fine; R; R = R.sub) {
+      const a = new ArrayBuffer(64), u = new Uint32Array(a), f = new Float32Array(a), tf = .5 + 2 * (tc - .5);
+      u.set([...R.d, R.n]); f[4] = o.U; f[5] = tf; f[6] = o.K || 0;
+      if (R.box) { const [l, h, m] = R.box; u.set([l[0] | h[0] << 16, l[1] | h[1] << 16, l[2] | h[2] << 16, m], 8); }
+      f[12] = (mref[0] - R.org[0]) * R.s; f[13] = (mref[1] - R.org[1]) * R.s; f[14] = nwh; f[15] = (o.nup || 0) * R.s;
+      dev.queue.writeBuffer(R.buf.uni, 0, a);
+      for (const [k, rf] of R.rf.entries()) { new Float32Array(rf).set([tc, tf, o.K || 0], 20); dev.queue.writeBuffer(k ? R.buf.rf1 : R.buf.rf0, 0, rf); }
+      tc = tf;
+    }
   }
-  function wheelsF() {   // the wheels in fine cells: same road speed, so half the spin
-    if (!fine) return;
-    const a = new Float32Array(64), o = fine.o;
-    whl.forEach((h, k) => a.set([(h.x - o[0]) * 2, (h.y - o[1]) * 2, h.r * 2, h.w / 2, (h.z0 - o[2]) * 2, (h.z1 - o[2]) * 2, 0, 0], k * 8));
-    dev.queue.writeBuffer(fine.buf.wh, 0, a);
+  function wheelsF() {   // the wheels in each block's cells: same road speed, so spin / s
+    for (let R = fine; R; R = R.sub) {
+      const a = new Float32Array(64), g = R.org, s = R.s;
+      whl.forEach((h, k) => a.set([(h.x - g[0]) * s, (h.y - g[1]) * s, h.r * s, h.w / s, (h.z0 - g[2]) * s, (h.z1 - g[2]) * s, 0, 0], k * 8));
+      dev.queue.writeBuffer(R.buf.wh, 0, a);
+    }
+  }
+  // a block's 2 steps per parent step c0 (0: parent stepped f[0] -> f[1]; 1: f[1] -> f[0]), each followed by its sub-block's
+  // 2, then its average into the parent cells it covers (order as tools/refine-check.mjs cstep)
+  function blockStep(e, R, c0) {
+    const B = R.bg, S = R.sub;
+    computePass(e, pipe.ghost, B.ghost[c0][0], ...R.gg); computePass(e, pipe.stepF, B.step[0], ...R.nw); if (S) blockStep(e, S, 0);
+    computePass(e, pipe.flux, B.flux[c0], ...R.og);
+    computePass(e, pipe.ghost, B.ghost[c0][1], ...R.gg); computePass(e, pipe.stepF, B.step[1], ...R.nw); if (S) blockStep(e, S, 1);
+    computePass(e, pipe.restr, B.restr[c0], ...R.rg); computePass(e, pipe.corr, B.corr[c0], ...R.og);
   }
   // smoke rake + switch, shared by the smoke pass, the streamlines and both views
   let rake = { y0: 0, h: 1, nl: 1, z0: 0, zw: 1, nzl: 1, smoke: 0, dots: 0, pulse: false };   // dots: how many smoke dots
@@ -774,7 +820,7 @@ struct LO { @builtin(position) pos: vec4<f32>, @location(0) col: vec3<f32> };
     dev.queue.writeBuffer(buf.pp, 0, pp); tcount = 0;
     const e = dev.createCommandEncoder(), pass = e.beginComputePass();
     pass.setPipeline(pipe.init); pass.setBindGroup(0, bg.init); pass.dispatchWorkgroups(nwx, nwy); pass.end();
-    if (fine) { setUniF({ U }); computePass(e, pipe.init, fine.bg.init, ...fine.nw); }
+    if (fine) { setUniF({ U }); for (let R = fine; R; R = R.sub) computePass(e, pipe.init, R.bg.init, ...R.nw); }
     dev.queue.submit([e.finish()]); cur = dcur = 0; dyeCount = 0; velFresh = false; gen++;
   }
   const computePass = (e, p, g, x, y = 1) => { const pass = e.beginComputePass(); pass.setPipeline(p); pass.setBindGroup(0, g); pass.dispatchWorkgroups(x, y); pass.end(); };
@@ -788,12 +834,7 @@ struct LO { @builtin(position) pos: vec4<f32>, @location(0) col: vec3<f32> };
       const e = dev.createCommandEncoder();
       for (let s = 0; s < n; s++) {
         const c0 = cur; computePass(e, pipe.step, bg.step[cur], nwx, nwy); cur ^= 1;
-        if (R) {   // the block: 2 fine steps, then its average into the coarse cells it covers (order as tools/refine-check.mjs cstep)
-          const B = R.bg; computePass(e, pipe.ghost, B.ghost[c0][0], ...R.gg); computePass(e, pipe.stepF, B.step[0], ...R.nw);
-          computePass(e, pipe.flux, B.flux[c0], ...R.og);
-          computePass(e, pipe.ghost, B.ghost[c0][1], ...R.gg); computePass(e, pipe.stepF, B.step[1], ...R.nw);
-          computePass(e, pipe.restr, B.restr[c0], ...R.rg); computePass(e, pipe.corr, B.corr[c0], ...R.og);
-        }
+        if (R) blockStep(e, R, c0);
         if (rake.smoke && ++dyeCount >= 8) {
           computePass(e, pipe.macro, bg.macro[cur], nwx, nwy);
           computePass(e, pipe.dye1, bg.dye1[dcur], nwx, nwy); computePass(e, pipe.dye2, bg.dye2[dcur], nwx, nwy); dcur ^= 1; dyeCount = 0;
@@ -806,18 +847,23 @@ struct LO { @builtin(position) pos: vec4<f32>, @location(0) col: vec3<f32> };
       if (kp) dev.queue.writeBuffer(buf.parStage, 0, stage, 0, Math.min(kp, 1024) * 4);   // lands before this batch is submitted
       tcount += n;
       velFresh = false;
-      const pb = R ? R.pb : nwx * nwy * 16, rd = R ? R.buf.read : buf.read;   // refined: the force is the fine block's
-      e.copyBufferToBuffer(R ? R.buf.partA : buf.partA, 0, rd, 0, pb); e.copyBufferToBuffer(R ? R.buf.partB : buf.partB, 0, rd, pb, pb);
+      // refined: the force is the blocks' (each counts its own walls, see refine)
+      const lv = []; for (let r = R; r; r = r.sub) lv.push({ rd: r.buf.read, pb: r.pb, a: r.buf.partA, b: r.buf.partB, s: r.s });
+      if (!R) lv.push({ rd: buf.read, pb: nwx * nwy * 16, a: buf.partA, b: buf.partB, s: 1 });
+      for (const L of lv) { e.copyBufferToBuffer(L.a, 0, L.rd, 0, L.pb); e.copyBufferToBuffer(L.b, 0, L.rd, L.pb, L.pb); }
       dev.queue.submit([e.finish()]);
-      const g = gen;
-      try { await rd.mapAsync(GPUMapMode.READ); } catch { return null; }   // alloc destroyed it meanwhile
-      if (g !== gen) { rd.unmap(); return null; }                           // a reset came in: this force is the old run's
-      const a = new Float32Array(rd.getMappedRange()); let fx = 0, fy = 0, fz = 0, m = 0;
-      for (let i = 0; i < a.length; i += 4) { fx += a[i]; fy += a[i + 1]; fz += a[i + 2]; m += a[i + 3]; }
-      rd.unmap();
-      // fine lattice units -> coarse: force x 1/4 (dt^2 / dx^4 with dx, dt halved), moment another 1/2 (fine lever arms)
-      const sf = R ? .25 : 1, sm = R ? .125 : 1;
-      return { fx: fx / 2 * sf, fy: fy / 2 * sf, fz: fz / 2 * sf, m: m / 2 * sm };   // mean of the last even and last odd step; m = moment about z
+      const g = gen, mp = await Promise.allSettled(lv.map(L => L.rd.mapAsync(GPUMapMode.READ)));
+      const done = () => lv.forEach((L, k) => { if (mp[k].status === 'fulfilled') L.rd.unmap(); });
+      if (mp.some(r => r.status === 'rejected')) { done(); return null; }   // alloc destroyed it meanwhile
+      if (g !== gen) { done(); return null; }                               // a reset came in: this force is the old run's
+      let fx = 0, fy = 0, fz = 0, m = 0;
+      // block lattice units -> coarse: force x 1/s^2 (dt^2 / dx^4 with dx, dt over s), moment another 1/s (its lever arms)
+      for (const L of lv) {
+        const a = new Float32Array(L.rd.getMappedRange()), sf = 1 / (L.s * L.s);
+        for (let i = 0; i < a.length; i += 4) { fx += a[i] * sf; fy += a[i + 1] * sf; fz += a[i + 2] * sf; m += a[i + 3] * sf / L.s; }
+      }
+      done();
+      return { fx: fx / 2, fy: fy / 2, fz: fz / 2, m: m / 2 };   // mean of the last even and last odd step; m = moment about z
     } finally { busy = false; }
   }
   function sizeCanvas(w, h) {
