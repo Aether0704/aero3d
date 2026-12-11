@@ -1,10 +1,11 @@
 // CPU reference for the refined block of sim3d.js (Refine near part): D3Q19 regularized BGK + Smagorinsky, the STEP
-// shader's bulk (no part, so no curved walls, wall model or wheels), and the coarse/fine interface of the GHOST, RESTRICT,
+// shader's bulk (walls only as plain half-way bounce-back: no curved walls, wall model or wheels), and the coarse/fine interface of the GHOST, RESTRICT,
 // FLUX and CORR shaders. Their WGSL (IFACE in sim3d.js) is a line-by-line transcription of sigma(), post(), ghost(),
 // restrict(), flux() and corr() here. Populations are kept in Float32Array, as on the GPU.
 // Run: node tools/refine-check.mjs (exit code 1 = a check failed).
 const E = [[0, 0, 0], [1, 0, 0], [-1, 0, 0], [0, 1, 0], [0, -1, 0], [0, 0, 1], [0, 0, -1], [1, 1, 0], [-1, -1, 0], [1, -1, 0], [-1, 1, 0],
   [1, 0, 1], [-1, 0, -1], [1, 0, -1], [-1, 0, 1], [0, 1, 1], [0, -1, -1], [0, 1, -1], [0, -1, 1]];
+const OPP = E.map((_, i) => i === 0 ? 0 : i % 2 ? i + 1 : i - 1);
 const W = [1 / 3, ...Array(6).fill(1 / 18), ...Array(12).fill(1 / 36)];
 const feq = (i, r, u) => { const eu = E[i][0] * u[0] + E[i][1] * u[1] + E[i][2] * u[2]; return W[i] * r * (1 + 3 * eu + 4.5 * eu * eu - 1.5 * (u[0] * u[0] + u[1] * u[1] + u[2] * u[2])); };
 // symmetric tensors as [xx, yy, zz, xy, xz, yz]
@@ -55,6 +56,7 @@ function step(g, fin, fout, U, K, out) {
       if (o !== undefined) f[i] = o;
       else if (qx < 0 || qy < 0 || qy >= g.ny || qz < 0 || qz >= g.nz) f[i] = feq(i, 1, ue);
       else if (qx >= g.nx) f[i] = fin[i * n + cid(g, g.nx - 1, qy, qz)];
+      else if (g.mask[cid(g, qx, qy, qz)] === 1) f[i] = fin[OPP[i] * n + c];   // wall: bounce-back (STEP with q = .5)
       else f[i] = fin[i * n + cid(g, qx, qy, qz)];
     }
     let r = 0, mx = 0, my = 0, mz = 0;
@@ -88,18 +90,19 @@ function block(C, o, d, ratio = 2) {
 }
 const inR = (B, x, y, z) => x >= B.lo[0] && x < B.hi[0] && y >= B.lo[1] && y < B.hi[1] && z >= B.lo[2] && z < B.hi[2];
 // GHOST: fill the ghost cells (fine buffer fo) from the coarse grid: (r, u, S) at the cell, trilinear from the 8 coarse cells
-// around it, at coarse time t + al (al = 0: c0 alone; 0.5: half way to c1), then S / 2 (half the time step) -> fine populations
+// around it, at coarse time t + al (al = 0: c0 alone; 0.5: half way to c1), then S / 2 (half the time step) -> fine populations.
+// A solid coarse corner holds the wall: the fluid velocity mirrored (no-slip half way); density and S from the fluid corners.
 function ghost(B, c0, c1, fo, al, K) {
   const { C, F, o } = B;
   for (const fc of B.gl) {
     const p = [fc % F.nx, ((fc / F.nx) | 0) % F.ny, (fc / (F.nx * F.ny)) | 0];
     const q = p.map((v, k) => o[k] + (v + .5) * .5 - .5), b = q.map(Math.floor), t = q.map((v, k) => v - b[k]);
-    let ws = 0, r = 0; const u = [0, 0, 0], S = [0, 0, 0, 0, 0, 0];
+    let ws = 0, wsol = 0, r = 0; const u = [0, 0, 0], S = [0, 0, 0, 0, 0, 0];
     for (let k = 0; k < 8; k++) {
       const j = [k & 1, (k >> 1) & 1, (k >> 2) & 1];
       const c = cid(C, Math.min(Math.max(b[0] + j[0], 0), C.nx - 1), Math.min(Math.max(b[1] + j[1], 0), C.ny - 1), Math.min(Math.max(b[2] + j[2], 0), C.nz - 1));
-      if (C.mask[c] === 1) continue;
       const w = (j[0] ? t[0] : 1 - t[0]) * (j[1] ? t[1] : 1 - t[1]) * (j[2] ? t[2] : 1 - t[2]);
+      if (C.mask[c] === 1) { wsol += w; continue; }
       const m0 = mom(c0, C.n, c), s0 = sigma(m0.r, m0.P, C.tau0, K);
       let mr = m0.r, mu = m0.u, ms = s0;
       if (al > 0) {
@@ -109,7 +112,7 @@ function ghost(B, c0, c1, fo, al, K) {
       ws += w; r += w * mr; for (let k = 0; k < 3; k++) u[k] += w * mu[k]; for (let k = 0; k < 6; k++) S[k] += w * ms[k];
     }
     if (ws <= 0) continue;
-    const uu = u.map(v => v / ws), Sf = S.map(v => v / ws / B.ratio), tf = tauOf(Sf, F.tau0, K); r /= ws;
+    const uu = u.map(v => v / ws * Math.max(0, ws - wsol) / (ws + wsol)), Sf = S.map(v => v / ws / B.ratio), tf = tauOf(Sf, F.tau0, K); r /= ws;
     for (let i = 0; i < 19; i++) fo[i * F.n + fc] = post(i, r, uu, Sf, tf);
   }
 }
@@ -144,7 +147,7 @@ function flux(B, c0, fa, fb) {
     let dc = 0, df = 0;
     for (let i = 1; i < 19; i++) {
       const e = E[i];
-      if (inR(B, x + e[0], y + e[1], z + e[2])) dc += c0[i * C.n + c];                                      // sent
+      if (inR(B, x + e[0], y + e[1], z + e[2]) && C.mask[cid(C, x + e[0], y + e[1], z + e[2])] !== 1) dc += c0[i * C.n + c];   // into a wall: bounced back                                      // sent
       if (inR(B, x - e[0], y - e[1], z - e[2])) dc -= c0[i * C.n + cid(C, x - e[0], y - e[1], z - e[2])];   // got
     }
     for (let k = 0; k < 8; k++) {
@@ -152,7 +155,7 @@ function flux(B, c0, fa, fb) {
       if (F.mask[fc] === 3 || F.mask[fc] === 1) continue;
       for (let i = 1; i < 19; i++) {
         const e = E[i], ax = fx + e[0], ay = fy + e[1], az = fz + e[2], bx = fx - e[0], by = fy - e[1], bz = fz - e[2];
-        if (inR(B, o[0] + (ax >> 1), o[1] + (ay >> 1), o[2] + (az >> 1))) df += fa[i * F.n + fc] + fb[i * F.n + fc];
+        if (inR(B, o[0] + (ax >> 1), o[1] + (ay >> 1), o[2] + (az >> 1)) && F.mask[cid(F, ax, ay, az)] !== 1) df += fa[i * F.n + fc] + fb[i * F.n + fc];
         if (inR(B, o[0] + (bx >> 1), o[1] + (by >> 1), o[2] + (bz >> 1))) { const s = cid(F, bx, by, bz); df -= fa[i * F.n + s] + fb[i * F.n + s]; }
       }
     }
@@ -264,6 +267,36 @@ for (const tau0 of [.55, .8]) {
 }
 // the shear check has to notice a wrong rescaling: the same run without the time-step factor (S not halved / doubled)
 { const r = shear(.55, 1, 300); check('shear check catches a wrong rescaling', r.es > 1e-2, `stress off by ${r.es.toExponential(2)} with the factor left out (must be > 1e-2)`); }
+
+// 4. a wall crossing the block's faces: Couette flow (solid floor row, lid moving at U, x and z periodic), the block on the
+// floor. Exact in LB, so the pressure must stay flat. Ghost cells next to the wall used to get the speed of the coarse cell
+// above them (Cp spikes of 0.25 at the faces, Ahmed's nose edges), and FLUX counted links into the wall as crossing into R
+// (mass grew without end in a closed box).
+{
+  const NX = 24, NY = 8, NZ = 2, tau0 = .8, C = grid(NX, NY, NZ, tau0), B = block(C, [8, 0, 0], [8, 4, NZ]), st = { cur: 0 }, F = B.F;
+  for (let z = 0; z < NZ; z++) for (let x = 0; x < NX; x++) C.mask[cid(C, x, 0, z)] = 1;
+  for (let z = 0; z < F.nz; z++) for (let y = 0; y < 2; y++) for (let x = 0; x < F.nx; x++) F.mask[cid(F, x, y, z)] = 1;
+  B.ol = B.ol.filter(c => C.mask[c] !== 1); B.gl = B.gl.filter(c => F.mask[c] !== 1);
+  const fld = (x, y) => ({ r: 1, u: [U * (y - 1) / (NY - 1), 0, 0], S: [0, 0, 0, -U / (NY - 1) / 3, 0, 0] });   // wall at y 1, lid at NY
+  const out = g => (i, x, y, z, fin) => {   // lid: moving bounce-back; x, z: periodic (a link into the floor row bounces back)
+    const cx = x + E[i][0], cy = y + E[i][1], cz = z + E[i][2], back = () => fin[OPP[i] * g.n + cid(g, (cx + g.nx) % g.nx, cy, (cz + g.nz) % g.nz)];
+    if (y >= g.ny) return back() + 6 * W[i] * E[i][0] * U;
+    const w = cid(g, (x + g.nx) % g.nx, y, (z + g.nz) % g.nz); return g.mask[w] === 1 ? back() : fin[i * g.n + w];
+  };
+  fill(C, C.f[0], fld, 0); fill(F, F.f[0], fld, 0, B);
+  const mass = () => { let m = 0; for (let k = 0; k < 19 * C.n; k++) m += C.f[st.cur][k]; return m; }, m0 = mass();
+  for (let s = 0; s < 400; s++) {
+    const a = st.cur, b = a ^ 1; step(C, C.f[a], C.f[b], U, 0, out(C)); st.cur = b;
+    ghost(B, C.f[a], C.f[b], F.f[0], 0, 0); step(F, F.f[0], F.f[1], U, 0, out(F));
+    const dm = flux(B, C.f[a], F.f[0], F.f[1]);
+    ghost(B, C.f[a], C.f[b], F.f[1], .5, 0); step(F, F.f[1], F.f[0], U, 0, out(F));
+    restrict(B, F.f[0], C.f[b], 0); corr(B, C.f[b], dm);
+  }
+  let lo = Infinity, hi = -Infinity;
+  for (const [g, buf] of [[C, C.f[st.cur]], [F, F.f[0]]]) for (let c = 0; c < g.n; c++) if (g.mask[c] !== 1) { const r = mom(buf, g.n, c).r; lo = Math.min(lo, r); hi = Math.max(hi, r); }
+  const cp = (hi - lo) / 3 / (.5 * U * U), dm = Math.abs(mass() / m0 - 1);
+  check('wall across the block faces', cp < .01 && dm < 1e-4, `pressure spread ${cp.toExponential(2)} (as Cp, limit 0.01), mass change ${dm.toExponential(2)} (limit 1e-4) after 400 steps of Couette flow`);
+}
 
 if (failed) { console.log(`${failed} check(s) failed`); process.exit(1); }
 console.log('all checks passed');
