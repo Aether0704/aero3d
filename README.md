@@ -47,4 +47,4 @@ npm run dist       # build dist\Aero3D-Setup-<version>.exe
 
 ## License
 
-Copyright © 2026 Aether0704. All rights reserved. See [LICENSE](LICENSE).
+Copyright © 2026 Aether0704. Released under the [MIT License](LICENSE).
