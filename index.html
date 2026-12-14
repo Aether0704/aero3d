@@ -139,7 +139,7 @@ body.sim #hud{display:flex}
           <div class="row"><span>Tunnel length</span><span class="ctl"><input type="number" id="tl" value="5" min="2" step="0.5"><span class="unit">× size</span></span></div>
           <div class="row"><span>Grid</span><select id="grid"><option value="draft">Draft · 720 × 300</option><option value="normal" selected>Normal · 960 × 400</option><option value="fine">Fine · 1440 × 600 (slower)</option><option value="ultra">Ultra · 1920 × 800 (slowest)</option></select></div>
           <div class="row only3"><span>Refine near part</span><input type="checkbox" class="switch" id="refine" title="A block around the part with cells half the size, from 1 part height ahead to half a part length behind. Forces come from it. About 2 to 3 times slower and more GPU memory."></div>
-          <div class="row only3"><span>4&times; at the nose</span><input type="checkbox" class="switch" id="refine2" title="Inside Refine near part: the front of the part (half a part height) in cells a quarter of the size, so rounded front edges get their suction. Turns Refine on. About 1.5 times slower again and more GPU memory (Ahmed: 0.46 to 0.39)."></div>
+          <div class="row only3"><span>4&times; at nose and back</span><input type="checkbox" class="switch" id="refine2" title="Inside Refine near part: the front (half a part height) and the back (0.8 of a part height) of the part in cells a quarter of the size, so rounded front edges, rear slopes and the wake behind get their real pressure. Turns Refine on. About 6 times slower than Refine alone and about 1.1 GB more GPU memory."></div>
           <div class="row"><span>Max blockage</span><span class="ctl"><input type="number" id="blk" value="10" min="2" max="40" step="1"><span class="unit">%</span></span></div>
           <div class="row"><span>Reference length</span><select id="ref"><option value="auto">Auto</option><option value="height">Frontal height</option><option value="chord">Chord (length)</option></select></div>
           <div class="note">Air at 20 °C, 1 atm. Max blockage = part height ÷ tunnel height; real tunnels stay under about 10%.
@@ -828,7 +828,7 @@ function seal3(m, nx, ny, nz, seed) {
 function fine3(v, nx, ny, nz) {
   if (!$('refine').checked || partX0 < 0) return Sim3D.refine(null);
   ms3 = Infinity;   // the block's size sets the step time: measure it again, or a bigger block overruns each tick
-  const m = Math.max(3, Math.ceil(.3 * frontH)), mb = Math.max(3, Math.ceil(lenX())), nose = $('refine2').checked, m1 = m + (nose ? 3 : 0);   // the nose block sits 3 cells inside
+  const m = Math.max(3, Math.ceil(.3 * frontH)), mb = Math.max(3, Math.ceil(lenX())), x4 = $('refine2').checked, m1 = m + (x4 ? 3 : 0);   // the 4x blocks sit 3 cells inside
   // the front face sits a part height ahead: at .3 H, inside the nose's stagnation zone, the interface grew a jet into the
   // nose after ~3.5 tunnel crossings (Ahmed Cd 0.46 -> 1.5); at 1 H it stays at 0.52 past 5 crossings
   const lo = [Math.max(2, partX0 - Math.max(3, Math.ceil(frontH))), partY0 - m1, partZ0 - m1], hi = [Math.min(nx - 2, partX1 + 1 + mb), partY1 + 1 + m1, partZ1 + 1 + m1];
@@ -847,15 +847,21 @@ function fine3(v, nx, ny, nz) {
   }
   area3 = Math.max(1, fa.reduce((a, b) => a + b, 0) / 4); plan3 = Math.max(1, pa.reduce((a, b) => a + b, 0) / 4);   // in coarse cells²
   const q = wallQ3(fv, fs, fx, fy, fz);
-  Sim3D.refine({ o: lo, d: [fx, fy, fz], mask: fs, qidx: q.qidx, qbuf: q.qbuf, cmask: solid, sub: nose ? nose3(v, lo, hi, fs, m, ny, nz) : null });
+  Sim3D.refine({ o: lo, d: [fx, fy, fz], mask: fs, qidx: q.qidx, qbuf: q.qbuf, cmask: solid, subs: x4 ? ends3(v, lo, hi, fs, m, ny, nz) : [] });
 }
-// 4x at the nose (3D setting): a second block inside the refined one (lo, hi: its box in coarse cells, fs: its mask), 2x
-// finer again, around the front of the part (half its height, at most 0.3 of its length: a sphere's back face then stays
-// ahead of where the flow leaves it): an 8-cell nose radius had no suction (forebody drag 0.27 instead of Ahmed's 0.016). 3 coarse cells inside the outer block's faces in the air; to the floor, roof or tunnel sides
-// where the outer block reaches them. Its back face cuts through the part.
-function nose3(v, lo, hi, fs, m, ny, nz) {
-  const a = [Math.max(lo[0] + 3, partX0 + 3 - Math.max(3, Math.ceil(frontH))), lo[1] === 0 ? 0 : Math.max(lo[1] + 3, partY0 - m), lo[2] === 0 ? 0 : Math.max(lo[2] + 3, partZ0 - m)];
-  const b = [Math.min(hi[0] - 3, partX0 + Math.max(3, Math.ceil(Math.min(.5 * frontH, .3 * lenX())))), hi[1] === ny ? ny : Math.min(hi[1] - 3, partY1 + 1 + m), hi[2] === nz ? nz : Math.min(hi[2] - 3, partZ1 + 1 + m)];
+// 4x at nose and back (3D setting): blocks inside the refined one (lo, hi: its box in coarse cells, fs: its mask), 2x finer
+// again. Front: to half a part height behind the nose (an 8-cell nose radius had no suction). Back: from 0.8 of a height before
+// the end to 0.6 behind it (Ahmed: slant drag 0.08 -> 0.14, measured 0.14; Cl 0.15 -> 0.35, measured ~0.3). A short part (sphere) gets one block
+// over both: a block face on its side would cut the flow near where it leaves the wall. 3 coarse cells inside the outer
+// block's faces in the air; to the floor, roof or tunnel sides where the outer block reaches them.
+function ends3(v, lo, hi, fs, m, ny, nz) {
+  const H = Math.max(4, frontH), e0 = partX0 + Math.ceil(.5 * H), r0 = partX1 + 1 - Math.round(.8 * H);
+  const x0 = Math.max(lo[0] + 3, partX0 + 3 - Math.max(3, Math.ceil(frontH))), x1 = Math.min(hi[0] - 3, partX1 + 1 + Math.round(.6 * H));
+  return (r0 - e0 < 4 ? [[x0, x1]] : [[x0, e0], [r0, x1]]).map(x => block4(v, lo, hi, fs, m, ny, nz, x)).filter(Boolean);
+}
+function block4(v, lo, hi, fs, m, ny, nz, x) {   // one of them, over coarse cells x[0] to x[1] along the flow
+  const a = [x[0], lo[1] === 0 ? 0 : Math.max(lo[1] + 3, partY0 - m), lo[2] === 0 ? 0 : Math.max(lo[2] + 3, partZ0 - m)];
+  const b = [x[1], hi[1] === ny ? ny : Math.min(hi[1] - 3, partY1 + 1 + m), hi[2] === nz ? nz : Math.min(hi[2] - 3, partZ1 + 1 + m)];
   if (b.some((e, k) => e - a[k] < 2)) return null;   // no room inside the outer block: refine it alone
   const [gx, gy, gz] = b.map((e, k) => 4 * (e - a[k])), fv = new Float32Array(v.length);
   for (let i = 0; i < v.length; i++) fv[i] = (v[i] - a[i % 3]) * 4;
@@ -962,17 +968,23 @@ function drawOv3(k) {
   };
   paint('#aeb8c6', 2.6); paint('#343840', .2);
 }
+let rested = 0, owed3 = 0;   // ms slept inside 3D steps so far, and still to sleep (a timer that runs late is paid back by the next slice)
+async function rest3(ms) {   // between two slices of a long step (sim3d.js step): LOAD's share of rest for ms of work
+  owed3 += ms * (1 / LOAD - 1); if (owed3 < 1) return;
+  const t = performance.now(); await sleep(owed3); const d = performance.now() - t; owed3 -= d; rested += d;
+}
 async function adv3(n) {   // n 3D steps; same force bookkeeping as advance()
   // nup = real viscosity in grid units, for the 3D wall model (Ahmed Cd 0.72 -> 0.60, sphere Re1e4 0.51 -> 0.38; 2D tried: it cut airfoil lift)
-  const r = await Sim3D.step(n, { U: ULAT, tau0: 0.5 + 3 * nuLat(), K: 18 * Math.SQRT2 * CS3 * CS3, nup: ULAT * Lc / (V.speed * V.size / num('nu')) });
+  const r = await Sim3D.step(n, { U: ULAT, tau0: 0.5 + 3 * nuLat(), K: 18 * Math.SQRT2 * CS3 * CS3, nup: ULAT * Lc / (V.speed * V.size / num('nu')), est: n * ms3, rest: rest3 });
   if (!r) return false;   // busy or reset meanwhile: nothing ran, callers must not count it
+  ms3 = Math.min(ms3, r.ms / n);   // best per-step time, as in 2D (avoids the down-clock spiral)
   const a = 1 - (1 - (it < 200 ? 0.05 : 0.002)) ** n; it += n; tAir += n * stepSec();
   FxA += a * (r.fx - FxA); FyA += a * (r.fy - FyA); MzA += a * (r.m - MzA); record(tAir, r.fx, r.fy, r.m);
   return true;
 }
 // load cap as in 2D, but the 3D view's drawing is timed too: the solver only gets what drawing leaves of LOAD x the tick
 async function frame3() {
-  const t0 = performance.now(), live = mode === 'sim' && !paused && !rec;
+  const live = mode === 'sim' && !paused && !rec;
   Sim3D.setRake(rake3());
   if (live && Sim3D.err) throw new Error(Sim3D.err);   // device lost or grid too big
   let ran = false;
@@ -981,7 +993,6 @@ async function frame3() {
     if (!isFinite(FxA)) { const t = $('hT').textContent; reset(); paused = true; $('pause').textContent = 'Run';
       $('msg').textContent = `Diverged at t = ${t}. Lower Wind or use a coarser part placement, then Run.`; }
     stats();
-    if (ran) ms3 = Math.min(ms3, (performance.now() - t0) / spf3);   // best per-step time, as in 2D (avoids the down-clock spiral)
   }
   if (!document.hidden) { const t1 = performance.now(); await render3(); drawMs += .2 * (performance.now() - t1 - drawMs); drawGraph(); }
   if (ran) spf3 = Math.max(1, Math.min(512, Math.round((LOAD * TICK_MS - drawMs) / ms3)));
@@ -1027,7 +1038,7 @@ addEventListener('keydown', e => {
   if (!e.ctrlKey || e.altKey || e.metaKey || DIM !== 3 || !(e.key in SW_VIEWS) || /INPUT|SELECT|TEXTAREA/.test(document.activeElement?.tagName)) return;
   e.preventDefault(); swView(+e.key);
 });
-async function calibrate3() { for (let k = 0; k < 4; k++) { const a = performance.now(); if (await adv3(16)) ms3 = Math.min(ms3, (performance.now() - a) / 16); } spf3 = Math.max(1, Math.round(LOAD * TICK_MS / ms3)); }
+async function calibrate3() { for (let k = 0; k < 4; k++) await adv3(16); spf3 = Math.max(1, Math.round(LOAD * TICK_MS / ms3)); }
 
 // ---------- GPU solver (WebGL2) ----------
 // 9 populations live in 3 RGBA32F textures (f0-3, f4-7, f8), ping-ponged each step. Texture row = grid row.
@@ -1329,7 +1340,7 @@ function stats() {
 // Load cap, so a laptop GPU (e.g. Dell G15) stays cool: the view updates at most 30 times a second (TICK_MS),
 // and each update's GPU work (solver + drawing, timed through a readback that waits for the GPU) is held to LOAD of the tick.
 // Windows counts some driver/browser work on top, so Task Manager reads higher than LOAD.
-const LOAD = 0.5, TICK_MS = 1000 / 30;
+const LOAD = 0.7, TICK_MS = 1000 / 30;
 let spf = DYE_EVERY;
 const px = new Uint8Array(4);
 // Timers come from a worker: when the window is hidden or minimized Chrome stops requestAnimationFrame and slows page
@@ -1340,10 +1351,10 @@ if (timerW) timerW.onmessage = e => { waits.get(e.data.id)(); waits.delete(e.dat
 const sleep = ms => new Promise(r => { if (!timerW) return setTimeout(r, ms); const id = ++waitId; waits.set(id, r); timerW.postMessage({ id, ms }); });
 async function loop() {
   for (;;) {
-    const t0 = performance.now();
+    const t0 = performance.now(), r0 = rested;
     try { if (DIM === 3) await frame3(); else frame(); } catch (e) { console.error(e); $('msg').textContent = e.message; paused = true; }
     // rest at least LOAD's share too: one Refine + 4x nose step (~60 ms) overruns the tick, and without it the GPU ran at 93%
-    const w = performance.now() - t0; await sleep(Math.max(TICK_MS - w, w * (1 / LOAD - 1)));
+    const w = performance.now() - t0; await sleep(Math.max(TICK_MS - w, (w - (rested - r0)) / LOAD - w));
   }
 }
 function frame() {
@@ -1761,10 +1772,10 @@ async function exportRun() {
     // big frames (real time can be ~36,000 steps) run in chunks with load-cap rests, so the window stays responsive
     let left = steps, busy = 0;
     while (left > 0 && !rec.cancel) {
-      const tc = performance.now(), k = Math.min(512, left);
+      const tc = performance.now(), k = Math.min(512, left), r0 = rested;
       if (DIM === 3 && !(await adv3(k))) { if ((gpuErr = Sim3D.err)) break; await sleep(5); continue; }   // solver busy: retry; a GPU error never clears
-      if (DIM !== 3) advance(k); left -= k; busy = performance.now() - tc;
-      if (left > 0) await sleep(busy * (1 / LOAD - 1));
+      if (DIM !== 3) advance(k); left -= k; const w = performance.now() - tc; busy = w - (rested - r0);
+      if (left > 0) await sleep(Math.max(0, busy / LOAD - w));
     }
     if (!isFinite(FxA)) { diverged = true; break; }
     if (rec.cancel || gpuErr) break;
