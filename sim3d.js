@@ -190,8 +190,9 @@ fn ${name}(c: u32, n: u32) -> M {   // density, velocity, non-equilibrium second
   return M(r, u, P);
 }`;
   // ghost cells (list gl) from the coarse grid at time t + al (al 0: c0; .5: half way to c1): (r, u, S) trilinear, S / 2.
-  // A solid coarse corner holds the wall: its velocity is the fluid's mirrored (no-slip half way), so a ghost cell nearer the
-  // wall than any fluid coarse centre is slower, not given that centre's speed (Couette in tools/refine-check: Cp 0.25 -> 0)
+  // shortcut: solid coarse corners are just left out, so a ghost cell next to a wall gets the speed of the coarse centres above
+  // it (Cp off near the wall in Couette flow, tools/refine-check). Both fixes tried made the sphere at Re 1e4 worse (Cd 0.43 ->
+  // 0.57 mirrored velocity, 0.50 measured shear); upgrade when the wall model can give the speed there
   const GHOST = IFACE + /* wgsl */`
 @group(0) @binding(1) var<storage, read> c0: array<f32>;
 @group(0) @binding(2) var<storage, read> c1: array<f32>;
@@ -205,11 +206,11 @@ fn main(@builtin(global_invocation_id) g: vec3<u32>, @builtin(num_workgroups) nw
   let fc = gl[k]; let al = q.t.w;
   let p = vec3<f32>(f32(fc % q.fd.x), f32((fc / q.fd.x) % q.fd.y), f32(fc / (q.fd.x * q.fd.y)));
   let x0 = vec3<f32>(q.o.xyz) + (p + .5) * .5 - .5; let b = vec3<i32>(floor(x0)); let t = x0 - floor(x0);
-  var ws = 0.; var wsol = 0.; var r = 0.; var u = vec3<f32>(0.); var S = T6(vec3<f32>(0.), vec3<f32>(0.));
+  var ws = 0.; var r = 0.; var u = vec3<f32>(0.); var S = T6(vec3<f32>(0.), vec3<f32>(0.));
   for (var j = 0u; j < 8u; j++) {
     let o = kid(j); let c = cc(clamp(b + o, vec3<i32>(0), vec3<i32>(q.cn.xyz) - 1));
     let w = select(1. - t.x, t.x, o.x == 1) * select(1. - t.y, t.y, o.y == 1) * select(1. - t.z, t.z, o.z == 1);
-    if (cmask[c] == 1u) { wsol += w; continue; }
+    if (cmask[c] == 1u) { continue; }
     let m0 = mom0(c, q.cn.w); let s0 = sigma(m0.r, m0.P, q.t.x, q.t.z);
     var mr = m0.r; var mu = m0.u; var ms = s0;
     if (al > 0.) {
@@ -219,7 +220,7 @@ fn main(@builtin(global_invocation_id) g: vec3<u32>, @builtin(num_workgroups) nw
     ws += w; r += w * mr; u += w * mu; S.a += w * ms.a; S.b += w * ms.b;
   }
   if (ws <= 0.) { return; }
-  let uu = u / ws * max(0., ws - wsol) / (ws + wsol); let Sf = T6(S.a / ws / 2., S.b / ws / 2.); let tf = tauOf(Sf, q.t.y, q.t.z); r /= ws;
+  let uu = u / ws; let Sf = T6(S.a / ws / 2., S.b / ws / 2.); let tf = tauOf(Sf, q.t.y, q.t.z); r /= ws;
   for (var i = 0u; i < 19u; i++) { fo[i * q.fd.w + fc] = post(i, r, uu, Sf, tf); }
 }`;
   // each coarse cell of R: the average of its fluid fine cells (density, momentum, S x 2); solid coarse cells are left alone
