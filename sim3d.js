@@ -132,7 +132,7 @@ fn main(@builtin(global_invocation_id) g: vec3<u32>, @builtin(local_invocation_i
       for (var i = 0u; i < 19u; i++) {                                                   // regularized collision
         let e = vec3<f32>(E[i]);
         let q = (e.x * e.x - 1./3.) * xx + (e.y * e.y - 1./3.) * yy + (e.z * e.z - 1./3.) * zz + 2. * (e.x * e.y * xy + e.x * e.z * xz + e.y * e.z * yz);
-        fout[i * p.n + c] = pk(fe[i] + (1. - om) * W[i] * 4.5 * q, i);
+        fout[i * p.n + c] = pk(fe[i] + (1. - om) * (.9 * W[i] * 4.5 * q + .1 * (f[i] - fe[i])), i);
       }
     }
   }
