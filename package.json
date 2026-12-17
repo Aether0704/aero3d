@@ -1,7 +1,7 @@
 {
   "name": "aero2d",
   "productName": "Aero 3D",
-  "version": "1.7.8",
+  "version": "1.7.9",
   "description": "Aero 3D - 2D and 3D wind tunnel for STL, DXF and SolidWorks parts",
   "author": "Aether0704",
   "main": "main.js",
