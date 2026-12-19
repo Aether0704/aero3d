@@ -78,6 +78,7 @@ body.sim #hud{display:flex}
 #saveBtn{border-color:var(--accent);color:var(--accent)}
 #exp{position:fixed;inset:0;z-index:20;display:grid;place-items:center;background:rgba(6,7,9,.72);backdrop-filter:blur(8px)}
 #exp[hidden]{display:none}
+#exp.rec .grid,#exp:not(.rec) #xPrev{display:none} #xPrev canvas{display:block;width:100%;max-height:56vh;object-fit:contain;border-radius:10px}
 .card{width:min(760px,94vw);max-height:94vh;overflow:auto;background:var(--panel);border:1px solid var(--line);border-radius:18px;padding:30px;display:flex;flex-direction:column;gap:24px;box-shadow:0 30px 90px rgba(0,0,0,.6)}
 .card .top{display:flex;justify-content:space-between;align-items:flex-start}
 .grid{display:grid;grid-template-columns:1fr 1fr;gap:28px} @media(max-width:640px){.grid{grid-template-columns:1fr}}
@@ -204,11 +205,12 @@ body.sim #hud{display:flex}
       <h3>Timing</h3>
       <div class="row"><span>Video length</span><span class="ctl"><input type="number" id="xLen" value="10" min="1" max="600" step="1"><span class="unit">s</span></span></div>
       <div class="row"><span>Frame rate</span><select id="xFps"><option>24</option><option selected>30</option><option>60</option></select></div>
-      <div class="row"><span>Speed</span><div class="seg" id="xMode"><button data-v="screen" class="on" title="Same pace as the live view: slow motion that shows the turbulence">As on screen</button><button data-v="real" title="1 s of video = 1 s of real air time">Real time</button><button data-v="custom">Custom</button></div></div>
+      <div class="row"><span>Speed</span><div class="seg" id="xMode"><button data-v="screen" class="on" title="Same pace as the live view: slow motion that shows the turbulence">As on screen</button><button data-v="fast" title="Sped up: the air crosses the tunnel once in 3 s of video. More steps per frame, so it renders longer">Fast</button><button data-v="real" title="1 s of video = 1 s of real air time">Real time</button><button data-v="custom">Custom</button></div></div>
       <div class="row" id="xSpfRow"><span>Sim per frame</span><select id="xSpf"><option value="1">64 steps</option><option value="2" selected>128 steps</option><option value="4">256 steps</option><option value="8">512 steps</option></select></div>
       <div class="row"><span>Start</span><div class="seg" id="xStart"><button data-v="now" class="on">From now</button><button data-v="zero">From t = 0</button></div></div>
     </section>
   </div>
+  <div id="xPrev" role="img" aria-label="Last recorded frame"></div>
   <div id="sum">
     <div class="m vid"><small>Frames</small><b id="sF">–</b></div>
     <div class="m vid"><small>Air time / frame</small><b id="sDt">–</b></div>
@@ -1711,6 +1713,7 @@ function xOpts() {
 const round8 = v => Math.max(DYE_EVERY, Math.round(v / DYE_EVERY) * DYE_EVERY);
 function xSteps(o) {   // solver steps per video frame
   if (o.mode === 'screen') return round8((DIM === 3 ? spf3 : spf) * (1000 / TICK_MS) / o.fps);   // live steps per second spread over the frames
+  if (o.mode === 'fast') return round8(flowThrough() / 3 / o.fps / stepSec());
   if (o.mode === 'real') return round8(1 / o.fps / stepSec());
   return +$('xSpf').value * STEPS;
 }
@@ -1763,36 +1766,38 @@ async function exportRun() {
   const tr = c.canvas.captureStream(0), mr = new MediaRecorder(tr, { mimeType: type, videoBitsPerSecond: o.bps }), parts = [];
   mr.ondataavailable = e => e.data.size && parts.push(e.data);
   const stopped = new Promise(r => mr.onstop = r);
-  rec = { cancel: false }; $('expGo').disabled = true; $('expCancel').hidden = false; $('expClose').disabled = true;
+  rec = { cancel: false }; $('expGo').disabled = true; $('expCancel').hidden = false; $('expClose').disabled = true; $('prog').firstChild.style.width = 0; xMsg('Recording the first frame…');
+  if (DIM === 3) await render3(); else render();   // From t = 0: show the new start, not the old flow
+  compose(c, o); $('xPrev').replaceChildren(c.canvas); $('exp').classList.add('rec');   // the settings make room for the frames as they are recorded
   mr.start(); mr.pause();
   // the solver is slower than real time, so the recorder is paused while each frame computes and runs exactly 1/fps per frame.
   // shortcut: frame length follows setTimeout accuracy (~±4 ms). Upgrade: WebCodecs + a muxer for exact timestamps.
   const n = o.len * o.fps, steps = o.steps, t0 = performance.now(); let i = 0, diverged = false, recMs = 0, gpuErr = '';
   for (; i < n && !rec.cancel; i++) {
     // big frames (real time can be ~36,000 steps) run in chunks with load-cap rests, so the window stays responsive
-    let left = steps, busy = 0;
+    let left = steps, owe = 0;   // owe: ms of rest still due; 3D steps rest between their own slices too
     while (left > 0 && !rec.cancel) {
-      const tc = performance.now(), k = Math.min(512, left), r0 = rested;
+      const tc = performance.now(), k = Math.min(DIM === 3 ? Math.max(8, Math.round(500 / ms3)) : 512, left), r0 = rested;   // 3D: about half a second, so Cancel answers soon
       if (DIM === 3 && !(await adv3(k))) { if ((gpuErr = Sim3D.err)) break; await sleep(5); continue; }   // solver busy: retry; a GPU error never clears
-      if (DIM !== 3) advance(k); left -= k; const w = performance.now() - tc; busy = w - (rested - r0);
-      if (left > 0) await sleep(Math.max(0, busy / LOAD - w));
+      if (DIM !== 3) advance(k); left -= k; const w = performance.now() - tc; owe = (w - (rested - r0)) / LOAD - w;
+      if (left > 0) await sleep(Math.max(0, owe));
     }
     if (!isFinite(FxA)) { diverged = true; break; }
     if (rec.cancel || gpuErr) break;
     const tc = performance.now();
     stats(); if (DIM === 3) await render3(); else render(); compose(c, o);
-    busy += performance.now() - tc;
+    owe += (performance.now() - tc) * (1 / LOAD - 1);
     // timers run late (33 ms can take 46), so wait only until the recorder's total run time reaches (i+1)/fps
     const ts = performance.now();
     mr.resume(); tr.getVideoTracks()[0].requestFrame(); await sleep(Math.max(0, (i + 1) * 1000 / o.fps - recMs)); mr.pause();
     recMs += performance.now() - ts;
-    await sleep(Math.max(0, busy * (1 / LOAD - 1) - 1000 / o.fps));   // same load cap as the live view
+    await sleep(Math.max(0, owe - 1000 / o.fps));   // same load cap as the live view
     const secLeft = (performance.now() - t0) / (i + 1) * (n - i - 1) / 1000;
     $('prog').firstChild.style.width = (100 * (i + 1) / n) + '%';
     xMsg(`Recording frame ${i + 1} / ${n} · about ${secLeft < 120 ? Math.ceil(secLeft) + ' s' : Math.ceil(secLeft / 60) + ' min'} left`);
   }
   mr.stop(); await stopped;
-  const cancelled = rec.cancel; rec = null;
+  const cancelled = rec.cancel; rec = null; $('exp').classList.remove('rec');
   $('expGo').disabled = false; $('expCancel').hidden = true; $('expClose').disabled = false;
   if (diverged) { reset(); return xMsg(`Solver diverged at frame ${i + 1}; nothing saved. Lower Wind or raise Tunnel length.`, true); }
   if (gpuErr) return xMsg(`3D stopped at frame ${i + 1}; nothing saved. ${gpuErr}`, true);
