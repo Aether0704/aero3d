@@ -83,6 +83,7 @@ fn main(@builtin(global_invocation_id) g: vec3<u32>, @builtin(local_invocation_i
             us = ut * clamp(1. - ta * ta * yw / (nue * a), 0., 1.);
           }
           us = mix(omw[u32(r0)].yzw, us, .02);   // eased in over ~50 steps: set from this step's speed it pumped air along the wall
+          us = select(vec3<f32>(0.), ut * clamp(dot(us, ut) / (a * a), 0., 1.), a > 1e-6);   // along the air now, never faster: the eased slip outran it (7 U at tyres)
         }
       }
       // floor row: the road moves at U but its pressure floats (the cell's own density). Pinned at 1 like the far walls,
@@ -127,7 +128,10 @@ fn main(@builtin(global_invocation_id) g: vec3<u32>, @builtin(local_invocation_i
         xx += e.x * e.x * d; yy += e.y * e.y * d; zz += e.z * e.z * d; xy += e.x * e.y * d; xz += e.x * e.z * d; yz += e.y * e.z * d;
       }
       let S = sqrt(xx * xx + yy * yy + zz * zz + 2. * (xy * xy + xz * xz + yz * yz));
-      let om = 2. / (p.tau0 + sqrt(p.tau0 * p.tau0 + p.K * S / r));                      // Smagorinsky
+      // thicker air (tau + 0.1, fading out over 10 cells) behind a block's front face (ghost cells, mask 3): where that face cuts
+      // the part, jets of 4-7 U started there and blew up the car with stopped wheels
+      let damp = select(0., .2 * (1. - f32(x) / 10.), x < 10 && mask[cell(0u, p.ny - 1u, p.nz / 2u)] == 3u);
+      let om = 2. / (p.tau0 + sqrt(p.tau0 * p.tau0 + p.K * S / r) + damp);               // Smagorinsky
       if (r0 >= 0) { omw[u32(r0)] = vec4<f32>(om, us); }
       for (var i = 0u; i < 19u; i++) {                                                   // regularized collision
         let e = vec3<f32>(E[i]);

@@ -66,7 +66,8 @@ function step(g, fin, fout, U, K, out) {
       fe[i] = feq(i, r, u); const d = f[i] - fe[i], e = E[i];
       P[0] += e[0] * e[0] * d; P[1] += e[1] * e[1] * d; P[2] += e[2] * e[2] * d; P[3] += e[0] * e[1] * d; P[4] += e[0] * e[2] * d; P[5] += e[1] * e[2] * d;
     }
-    const om = 2 / (g.tau0 + Math.sqrt(g.tau0 * g.tau0 + K * nrm(P) / r));
+    const damp = g.damp && x < 10 && g.mask[cid(g, 0, g.ny - 1, g.nz >> 1)] === 3 ? .2 * (1 - x / 10) : 0;   // thicker air behind a block's front face
+    const om = 2 / (g.tau0 + Math.sqrt(g.tau0 * g.tau0 + K * nrm(P) / r) + damp);
     for (let i = 0; i < 19; i++) fout[i * n + c] = fe[i] + (1 - om) * W[i] * 4.5 * qp(i, P);
   }
 }
@@ -79,7 +80,7 @@ function step(g, fin, fout, U, K, out) {
 function block(C, o, d, ratio = 2) {
   const F = grid(2 * d[0], 2 * d[1], 2 * d[2], .5 + 2 * (C.tau0 - .5));   // same viscosity: nu_fine = 2 nu_coarse in fine units
   const cn = [C.nx, C.ny, C.nz], lo = o.map(v => v > 0 ? v + 1 : v), hi = o.map((v, k) => v + d[k] < cn[k] ? v + d[k] - 1 : v + d[k]);
-  const gl = [], ol = [];
+  const gl = [], ol = []; F.damp = true;   // as in the app; the two checks against an exact stress or pressure turn it off
   for (let z = 0; z < F.nz; z++) for (let y = 0; y < F.ny; y++) for (let x = 0; x < F.nx; x++) {
     const p = [x, y, z];
     if (p.some((v, k) => (v === 0 && o[k] > 0) || (v === 2 * d[k] - 1 && o[k] + d[k] < cn[k]))) { F.mask[cid(F, x, y, z)] = 3; gl.push(cid(F, x, y, z)); }
@@ -244,7 +245,7 @@ function massRun(reflux, steps) {
 // coarse value outside, the fine one inside (physical stress r nu du/dy: the same number in both levels' lattice units).
 // What is left (~1e-4) is float32 storage noise: a coarse grid alone shows ~3e-5, and it does not shrink with more steps.
 function shear(tau0, ratio, steps) {
-  const C = grid(24, 12, 12, tau0), B = block(C, [8, 3, 3], [8, 6, 6], ratio), st = { cur: 0 }, G = 2e-3;
+  const C = grid(24, 12, 12, tau0), B = block(C, [8, 3, 3], [8, 6, 6], ratio), st = { cur: 0 }, G = 2e-3; B.F.damp = false;
   const fld = (x, y) => ({ r: 1, u: [U + G * (y - 6), 0, 0], S: [0, 0, 0, -G / 3, 0, 0] });   // S = P / (r tau) = -(grad u + grad u^T) / 3
   const bc = (i, x, y) => { const s = fld(x + .5, y + .5); return post(i, s.r, s.u, s.S, tau0); };
   const out = (i, x, y, z, fin) => (y < 0 || y >= C.ny) ? bc(i, x, y) : fin[i * C.n + cid(C, (x + C.nx) % C.nx, y, (z + C.nz) % C.nz)];
@@ -273,7 +274,7 @@ for (const tau0 of [.55, .8]) {
 // shortcut: exact in LB, so the pressure should stay flat, but ghost cells next to the wall get the speed of the coarse cell
 // above them (Cp +-0.25 at the faces). The limit 0.5 only stops it growing; put 0.01 back when GHOST knows the speed at a wall
 {
-  const NX = 24, NY = 8, NZ = 2, tau0 = .8, C = grid(NX, NY, NZ, tau0), B = block(C, [8, 0, 0], [8, 4, NZ]), st = { cur: 0 }, F = B.F;
+  const NX = 24, NY = 8, NZ = 2, tau0 = .8, C = grid(NX, NY, NZ, tau0), B = block(C, [8, 0, 0], [8, 4, NZ]), st = { cur: 0 }, F = B.F; F.damp = false;
   for (let z = 0; z < NZ; z++) for (let x = 0; x < NX; x++) C.mask[cid(C, x, 0, z)] = 1;
   for (let z = 0; z < F.nz; z++) for (let y = 0; y < 2; y++) for (let x = 0; x < F.nx; x++) F.mask[cid(F, x, y, z)] = 1;
   B.ol = B.ol.filter(c => C.mask[c] !== 1); B.gl = B.gl.filter(c => F.mask[c] !== 1);
